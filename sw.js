@@ -1,5 +1,5 @@
-const CACHE_NAME = 'kathabarta-v3.5';
-const FONT_CACHE_NAME = 'kathabarta-fonts-v3.5';
+const CACHE_NAME = 'kathabarta-v3.6';
+const FONT_CACHE_NAME = 'kathabarta-fonts-v3.6';
 
 const APP_SHELL_FILES = [
   './',
@@ -109,11 +109,16 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
-  if (request.method !== 'GET') {
+  const url = new URL(request.url);
+
+  // Never intercept or cache backend API endpoints (/api/*) — always network-only
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
     return;
   }
 
-  const url = new URL(request.url);
+  if (request.method !== 'GET') {
+    return;
+  }
 
   // Runtime cache-first handler for Google Fonts CSS and fonts.gstatic.com (.woff2)
   if (

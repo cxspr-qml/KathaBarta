@@ -8,8 +8,8 @@
   --primary-soft: #ecf7f5;
   --primary-tint: #ecf7f5;
   --primary-border: #b8dfd8;
-  --brand-orange: #d95811;
-  --brand-orange-ink: #b5450a;
+  --brand-orange: #c2410c;
+  --brand-orange-ink: #9a3412;
   --brand-orange-soft: #fdf3ec;
   --brand-orange-border: #f2ceb6;
   --text-main: #1b1b1b;
@@ -272,8 +272,9 @@ body {
   display: flex;
   align-items: center;
   gap: 7px;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .brand-mark {
@@ -289,26 +290,31 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
 }
 
 .brand-odia {
   margin: 0;
   font-family: var(--font-odia);
-  font-size: 18px;
+  font-size: clamp(14px, 4.1vw, 18px);
   font-weight: 700;
   line-height: 1.24;
   letter-spacing: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand-en {
   font-family: var(--font-latin);
-  font-size: 11px;
+  font-size: clamp(10px, 2.7vw, 11px);
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.1;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand-teal {
@@ -485,11 +491,12 @@ body {
 
 .header-actions {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 /* Symmetrical Sliding Language Segmented Pill (ଓଡ଼ିଆ | EN) */
@@ -499,12 +506,13 @@ body {
   grid-template-columns: 1fr 1fr;
   align-items: center;
   height: 32px;
-  min-width: 92px;
+  min-width: 82px;
   padding: 2px;
   border-radius: 9999px;
   border: 1px solid rgba(213, 207, 194, 0.92);
   background-color: rgba(246, 244, 239, 0.92);
   box-shadow: inset 0 1px 2px rgba(27, 27, 27, 0.06);
+  flex-shrink: 0;
 }
 
 .lang-pill::before {
@@ -554,14 +562,14 @@ body {
   align-items: center;
   justify-content: center;
   height: 28px;
-  min-width: 42px;
-  padding: 0 7px;
+  min-width: 38px;
+  padding: 0 6px;
   border: 0;
   border-radius: 9999px;
   background-color: transparent;
   color: var(--text-main);
   font-family: var(--font-odia);
-  font-size: 12px;
+  font-size: clamp(11px, 2.9vw, 12px);
   font-weight: 700;
   line-height: 1.15;
   cursor: pointer;
@@ -5504,7 +5512,338 @@ select:focus-visible {
   .confirm-hero-cta,
   .confirm-tile-btn,
   .portal-strip-bar-fill,
-  #live-transcript {
+  #live-transcript,
+  .voice-stage-dot,
+  .voice-stage-shimmer {
     transition: none;
+    animation: none;
   }
 }
+
+/* ========================================================================= */
+/* v3.6: DEMO MICRO-PILL, INSTALL SQUIRCLE, OFFLINE INLINE, VOICE STAGES     */
+/* ========================================================================= */
+
+.demo-gear-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.demo-gear-micro-pill {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background-color: #0f766e;
+  color: #ffffff;
+  font-family: var(--font-latin);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 1px 3px rgba(15, 118, 110, 0.28);
+  z-index: 4;
+}
+
+.worker-greeting-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 2px 4px 2px 0;
+  margin: 0;
+  cursor: pointer;
+  border-radius: 10px;
+  transition: background-color 140ms ease;
+}
+
+.worker-greeting-btn:hover {
+  background-color: rgba(15, 118, 110, 0.05);
+}
+
+.worker-greeting-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.greeting-icon-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* v3.6 44x44 Glassmorphic Install Button beside Map icon (hidden by default) */
+#install-pwa-btn,
+.install-pwa-squircle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: rgba(15, 118, 110, 0.10);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  color: #0f766e;
+  cursor: pointer;
+  padding: 0;
+  box-shadow:
+    0 2px 8px rgba(15, 118, 110, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  transition:
+    transform 120ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+#install-pwa-btn:hover,
+.install-pwa-squircle:hover {
+  background: rgba(15, 118, 110, 0.16);
+  border-color: rgba(15, 118, 110, 0.34);
+}
+
+#install-pwa-btn:active,
+.install-pwa-squircle:active {
+  transform: scale(0.94);
+}
+
+#install-pwa-btn .icon,
+.install-pwa-squircle .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.9;
+}
+
+/* v3.6 2-Stage Online Voice Status Bar */
+.voice-stage-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--primary-border);
+  background-color: var(--primary-soft);
+  color: var(--primary);
+  font-family: var(--font-odia);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.voice-stage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: var(--primary);
+  flex-shrink: 0;
+  animation: kbVoiceStagePulse 1.1s ease-in-out infinite;
+}
+
+.voice-stage-text {
+  position: relative;
+  z-index: 1;
+}
+
+.voice-stage-shimmer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-100%, 0, 0);
+  animation: kbVoiceStageShimmer 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes kbVoiceStagePulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+@keyframes kbVoiceStageShimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+/* v3.6 Honest Offline Saved Inline Card */
+.offline-saved-inline {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background-color: #ffffff;
+  border: 1px solid #d5cfc2;
+  border-left: 4px solid #b45309;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.offline-saved-inline-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.offline-saved-inline-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.offline-saved-inline-copy strong {
+  font-family: var(--font-odia);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.offline-saved-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-time-chip {
+  font-family: var(--font-latin);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  margin-left: 2px;
+}
+
+/* v3.6 Disambiguation & Offline Anchor Search + Pick from Map Row */
+.anchor-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.anchor-tools-row .anchor-search-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.disambig-tools-row {
+  margin-bottom: 10px;
+}
+
+.pick-map-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 40px;
+  border-radius: 10px;
+}
+
+/* v3.6 Calm Live Mode Empty-State Card */
+.live-empty-card {
+  background-color: #ffffff;
+  border: 1px solid #d5cfc2;
+  border-radius: 14px;
+  padding: 20px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-empty-card-text {
+  margin: 0;
+  font-family: var(--font-odia);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-main);
+  max-width: 44ch;
+}
+
+/* v3.6 Profile Editor Modal */
+.profile-sheet-card {
+  max-width: 440px;
+}
+
+.profile-editor-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.profile-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-editor-actions {
+  margin-top: 4px;
+}
+
+@media (max-width: 420px) {
+  .app-header-row {
+    gap: 5px;
+    padding: 8px 8px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .header-privacy-label {
+    display: none;
+  }
+  .header-privacy-pill {
+    padding: 0 8px;
+  }
+  .anchor-tools-row {
+    flex-wrap: wrap;
+  }
+  .pick-map-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-stage-dot,
+  .voice-stage-shimmer {
+    animation: none;
+  }
+}
+

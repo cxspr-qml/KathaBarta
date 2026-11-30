@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="or">
+<html lang="or" translate="no" class="notranslate">
   <head>
     <meta charset="UTF-8" />
+    <meta name="google" content="notranslate" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KathaBarta (କଥାବାର୍ତ୍ତା) · Ward 4, Khordha</title>
     <meta
@@ -28,10 +29,6 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./styles.css" />
-    <script
-      src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
-      defer
-    ></script>
     <script src="./app.js" defer></script>
   </head>
   <body>
@@ -80,7 +77,7 @@
                   stroke-linecap="round"
                 />
               </svg>
-              <span class="wispr-logo-wrap" aria-label="Wispr Flow">
+              <span class="wispr-logo-wrap">
                 <!-- Verbatim 5-bar waveform symbol from wispr-flow-svg.svg (< 400px screens) -->
                 <svg
                   class="wispr-svg wispr-svg-symbol"
@@ -181,45 +178,40 @@
               <span id="privacy-btn-label" class="header-privacy-label" lang="or">ଗୋପନୀୟତା</span>
             </button>
 
-            <button
-              type="button"
-              id="demo-drawer-btn"
-              class="header-glass-pill header-demo-pill"
-              aria-haspopup="dialog"
-              aria-controls="demo-sheet"
-              aria-expanded="false"
-              aria-label="Demo & Role Drawer"
-            >
-              <span id="demo-active-dot" class="demo-active-dot hidden" aria-hidden="true"></span>
-              <span id="demo-text-wrap" class="demo-text-wrap">
-                <span id="demo-btn-label-full" class="demo-label-full" lang="or"
-                  >ଡେମୋ</span
-                >
-                <span id="demo-btn-label-short" class="demo-label-short" lang="en">Demo</span>
-              </span>
-              <svg
-                id="demo-gear-icon"
-                class="icon demo-gear-icon"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
+            <div class="demo-gear-anchor">
+              <button
+                type="button"
+                id="demo-drawer-btn"
+                class="header-glass-pill header-demo-pill"
+                aria-haspopup="dialog"
+                aria-controls="demo-sheet"
+                aria-expanded="false"
+                aria-label="Demo & Role Drawer"
               >
-                <circle cx="12" cy="12" r="3.2" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              id="pwa-install-btn"
-              class="header-glass-pill hidden"
-            >
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 3v12" />
-                <path d="M8 11l4 4 4-4" />
-                <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-              </svg>
-              <span id="install-btn-label">Install</span>
-            </button>
+                <span id="demo-active-dot" class="demo-active-dot hidden" aria-hidden="true"></span>
+                <span id="demo-text-wrap" class="demo-text-wrap">
+                  <span id="demo-btn-label-full" class="demo-label-full" lang="or"
+                    >ଡେମୋ</span
+                  >
+                  <span id="demo-btn-label-short" class="demo-label-short" lang="en">Demo</span>
+                </span>
+                <svg
+                  id="demo-gear-icon"
+                  class="icon demo-gear-icon"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="3.2" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+              </button>
+              <span
+                id="demo-gear-micro-pill"
+                class="demo-gear-micro-pill hidden"
+                aria-hidden="true"
+                >DEMO</span
+              >
+            </div>
           </div>
         </div>
 
@@ -265,34 +257,57 @@
         >
           <!-- Time-Aware Stacked Worker Greeting + Right-Aligned Page-1 Map Pulse Squircle -->
           <div class="greeting-header-row">
-            <div class="worker-greeting">
-              <p id="worker-greeting-eyebrow" class="greeting-eyebrow" lang="or">
-                ସୁପ୍ରଭାତ,
-              </p>
-              <h2 id="worker-greeting-title" class="greeting-worker-name" lang="or">
-                ସୁନୀତା ମହାନ୍ତି
-              </h2>
-              <p id="worker-greeting-sub" class="greeting-sub">
-                ASHA-KHD-042 · ୱାର୍ଡ ୪, ଖୋର୍ଦ୍ଧା
-              </p>
-            </div>
             <button
               type="button"
-              id="open-map-sheet-btn"
-              class="map-pulse-squircle severity-clear"
+              id="worker-profile-btn"
+              class="worker-greeting worker-greeting-btn"
               aria-haspopup="dialog"
-              aria-controls="map-sheet"
-              aria-label="ୱାର୍ଡ ମାନଚିତ୍ର · Ward Spatial Map"
-              title="ୱାର୍ଡ ମାନଚିତ୍ର · Ward Spatial Map"
+              aria-controls="profile-sheet"
+              aria-label="Edit worker profile"
             >
-              <span class="map-pulse-ring" aria-hidden="true"></span>
-              <svg class="icon map-squircle-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5z" />
-                <path d="M9 4v13.5" />
-                <path d="M15 6.5V20" />
-              </svg>
-              <span id="map-squircle-badge" class="map-squircle-badge hidden" aria-hidden="true">0</span>
+              <span id="worker-greeting-eyebrow" class="greeting-eyebrow" lang="or">
+                ନମସ୍କାର,
+              </span>
+              <span id="worker-greeting-title" class="greeting-worker-name" lang="or">
+                ଆର୍ଯ୍ୟ ଜେନା
+              </span>
+              <span id="worker-greeting-sub" class="greeting-sub">
+                ASHA-KHD-04 · କେରଙ୍ଗ · ୱାର୍ଡ ୪
+              </span>
             </button>
+            <div class="greeting-icon-actions">
+              <button
+                type="button"
+                id="install-pwa-btn"
+                class="install-pwa-squircle"
+                style="display: none"
+                aria-label="Install app"
+                title="Install app"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v11" />
+                  <path d="M8 10l4 4 4-4" />
+                  <path d="M5 18h14" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                id="open-map-sheet-btn"
+                class="map-pulse-squircle severity-clear"
+                aria-haspopup="dialog"
+                aria-controls="map-sheet"
+                aria-label="ୱାର୍ଡ ମାନଚିତ୍ର · Ward Spatial Map"
+                title="ୱାର୍ଡ ମାନଚିତ୍ର · Ward Spatial Map"
+              >
+                <span class="map-pulse-ring" aria-hidden="true"></span>
+                <svg class="icon map-squircle-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5z" />
+                  <path d="M9 4v13.5" />
+                  <path d="M15 6.5V20" />
+                </svg>
+                <span id="map-squircle-badge" class="map-squircle-badge hidden" aria-hidden="true">0</span>
+              </button>
+            </div>
           </div>
 
           <!-- Offline / Ready Queue Banner (only shown when relevant) -->
@@ -458,6 +473,17 @@
               </div>
 
               <div
+                id="voice-stage-bar"
+                class="voice-stage-bar hidden"
+                role="status"
+                aria-live="polite"
+              >
+                <span class="voice-stage-dot" aria-hidden="true"></span>
+                <span id="voice-stage-text" class="voice-stage-text" lang="or"></span>
+                <span class="voice-stage-shimmer" aria-hidden="true"></span>
+              </div>
+
+              <div
                 id="live-transcript"
                 class="transcript-box"
                 aria-live="polite"
@@ -481,6 +507,58 @@
                   >
                 </button>
               </div>
+            </div>
+
+            <!-- v3.6 Honest Offline Saved Inline Notice + Replay + Optional House Tagging -->
+            <div
+              id="offline-saved-inline"
+              class="offline-saved-inline hidden"
+              role="status"
+              aria-live="polite"
+            >
+              <div class="offline-saved-inline-top">
+                <div class="offline-saved-inline-copy">
+                  <strong id="offline-inline-title" lang="or"
+                    >ଫୋନ୍‌ରେ ଅଡିଓ ସେଭ୍ ହେଲା</strong
+                  >
+                  <span id="offline-inline-sub" class="subtitle-en" lang="or"
+                    >ନେଟୱର୍କ ମିଳିଲେ ଆପେ ଯାଞ୍ଚ ହେବ</span
+                  >
+                </div>
+                <button
+                  type="button"
+                  id="offline-inline-dismiss-btn"
+                  class="btn-link-muted"
+                  aria-label="Dismiss notice"
+                >
+                  ×
+                </button>
+              </div>
+              <div class="offline-saved-inline-actions">
+                <button
+                  type="button"
+                  id="offline-inline-audio-btn"
+                  class="btn-secondary btn-compact"
+                >
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
+                  <span id="offline-inline-audio-label" lang="or">ନିଜ ସ୍ୱର ଶୁଣନ୍ତୁ</span>
+                  <span id="offline-inline-audio-time" class="audio-time-chip">0:00</span>
+                </button>
+                <button
+                  type="button"
+                  id="offline-inline-tag-btn"
+                  class="btn-secondary btn-compact"
+                >
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 10.5L12 3l9 7.5" />
+                    <path d="M5.5 9.5V20h13V9.5" />
+                  </svg>
+                  <span id="offline-inline-tag-label" lang="or">ଘର ଟ୍ୟାଗ୍ କରନ୍ତୁ (ଇଚ୍ଛାଧୀନ)</span>
+                </button>
+              </div>
+              <audio id="offline-inline-audio-el" preload="metadata" class="hidden"></audio>
             </div>
 
             <!-- Dual Fallback Card: Write in Text + Snap Paper Note Photo -->
@@ -687,18 +765,32 @@
               </button>
             </div>
 
-            <div class="anchor-search-wrap">
-              <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-3.5-3.5" />
-              </svg>
-              <label for="offline-anchor-search" class="sr-only">Filter households</label>
-              <input
-                type="search"
-                id="offline-anchor-search"
-                class="search-input"
-                placeholder="ଘର ବା ସାହି ଖୋଜନ୍ତୁ..."
-              />
+            <div class="anchor-tools-row">
+              <div class="anchor-search-wrap">
+                <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+                <label for="offline-anchor-search" class="sr-only">Filter households</label>
+                <input
+                  type="search"
+                  id="offline-anchor-search"
+                  class="search-input"
+                  placeholder="ଘର ବା ସାହି ଖୋଜନ୍ତୁ..."
+                />
+              </div>
+              <button
+                type="button"
+                id="offline-anchor-map-btn"
+                class="btn-secondary btn-compact pick-map-btn"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5z" />
+                  <path d="M9 4v13.5" />
+                  <path d="M15 6.5V20" />
+                </svg>
+                <span id="offline-anchor-map-label" lang="or">ମାନଚିତ୍ରରୁ ବାଛନ୍ତୁ</span>
+              </button>
             </div>
 
             <div
@@ -768,6 +860,33 @@
               </button>
             </div>
             <p class="disambig-note" id="disambig-note"></p>
+            <div id="disambig-tools-row" class="anchor-tools-row disambig-tools-row">
+              <div class="anchor-search-wrap">
+                <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+                <label for="disambig-search-input" class="sr-only">Search all households</label>
+                <input
+                  type="search"
+                  id="disambig-search-input"
+                  class="search-input"
+                  placeholder="ସବୁ ଘର ମଧ୍ୟରୁ ଖୋଜନ୍ତୁ..."
+                />
+              </div>
+              <button
+                type="button"
+                id="disambig-pick-map-btn"
+                class="btn-secondary btn-compact pick-map-btn"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5V6.5z" />
+                  <path d="M9 4v13.5" />
+                  <path d="M15 6.5V20" />
+                </svg>
+                <span id="disambig-pick-map-label" lang="or">ମାନଚିତ୍ରରୁ ବାଛନ୍ତୁ</span>
+              </button>
+            </div>
             <div id="disambig-options" class="disambig-options"></div>
           </section>
 
@@ -894,11 +1013,7 @@
                 id="back-to-ward-btn"
                 class="btn-secondary btn-compact"
               >
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M19 12H5" />
-                  <path d="M11 6l-6 6 6 6" />
-                </svg>
-                <span lang="or">ୱାର୍ଡ ୪ ତାଲିକା</span>
+                <span id="back-to-origin-label" lang="or">← ୱାର୍ଡ ତାଲିକାକୁ ଫେରନ୍ତୁ</span>
               </button>
               <span id="card-hh-id" class="hh-id-code"></span>
             </div>
@@ -1108,7 +1223,7 @@
 
               <!-- Active Draft Review Container -->
               <div id="confirm-draft-wrap">
-                <!-- Option 4A: Offline Triage Progress Bar -->
+                <!-- Option 4A: Offline Triage Progress Bar (back navigation unified into top #back-to-ward-btn) -->
                 <div
                   id="offline-queue-header"
                   class="offline-queue-bar hidden"
@@ -1118,13 +1233,6 @@
                   <span id="offline-queue-progress" class="offline-queue-progress" lang="or"
                     >ଅଫ୍ଲାଇନ୍ ଯାଞ୍ଚ · ୧ / ୨</span
                   >
-                  <button
-                    type="button"
-                    id="offline-queue-back-btn"
-                    class="offline-queue-back-btn"
-                  >
-                    <span id="offline-queue-back-label" lang="or">← ଅଫ୍ଲାଇନ୍ ତାଲିକା</span>
-                  </button>
                 </div>
 
                 <!-- Module A1: Original Voice Recording Player Strip -->
@@ -2477,6 +2585,63 @@
         <div id="sheet-spatial-map-wrap" class="spatial-map-frame"></div>
         <div id="sheet-zone-summary" class="zone-summary-strip hidden"></div>
         <div id="sheet-zone-households" class="sheet-zone-households"></div>
+      </div>
+    </div>
+
+    <!-- Lightweight Worker Profile Editor Modal (Live Mode kb_live.profile) -->
+    <div
+      id="profile-sheet"
+      class="sheet-backdrop demo-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="profile-sheet-title"
+    >
+      <div class="sheet-card modal-card profile-sheet-card">
+        <div class="sheet-header">
+          <div>
+            <h2 id="profile-sheet-title" class="heading-odia" lang="or">
+              କର୍ମୀ ପରିଚୟ
+            </h2>
+            <p id="profile-sheet-subtitle" class="subtitle-en" lang="en">
+              Saved locally for Live Mode
+            </p>
+          </div>
+          <button
+            type="button"
+            id="profile-sheet-close-btn"
+            class="btn-secondary btn-compact"
+            aria-label="Close profile editor"
+          >
+            <span id="profile-sheet-close-label" lang="or">× ବନ୍ଦ</span>
+          </button>
+        </div>
+        <form id="profile-editor-form" class="profile-editor-form" novalidate>
+          <div class="profile-field-group">
+            <label for="profile-name-en" class="odia-label" id="profile-lbl-name-en">Name (English)</label>
+            <input type="text" id="profile-name-en" class="text-input" maxlength="60" required />
+          </div>
+          <div class="profile-field-group">
+            <label for="profile-name-or" class="odia-label" id="profile-lbl-name-or" lang="or">ନାମ (ଓଡ଼ିଆ)</label>
+            <input type="text" id="profile-name-or" class="text-input" maxlength="60" />
+          </div>
+          <div class="profile-field-group">
+            <label for="profile-worker-id" class="odia-label" id="profile-lbl-worker-id">ASHA / AWW ID</label>
+            <input type="text" id="profile-worker-id" class="text-input" maxlength="32" required />
+          </div>
+          <div class="profile-field-group">
+            <label for="profile-ward-en" class="odia-label" id="profile-lbl-ward-en">Ward / Village (English)</label>
+            <input type="text" id="profile-ward-en" class="text-input" maxlength="60" required />
+          </div>
+          <div class="profile-field-group">
+            <label for="profile-ward-or" class="odia-label" id="profile-lbl-ward-or" lang="or">ୱାର୍ଡ / ଗ୍ରାମ (ଓଡ଼ିଆ)</label>
+            <input type="text" id="profile-ward-or" class="text-input" maxlength="60" />
+          </div>
+          <div class="inline-btn-row profile-editor-actions">
+            <button type="submit" id="profile-save-btn" class="btn-primary btn-full">
+              <span id="profile-save-label" lang="or">ସେଭ୍ କରନ୍ତୁ</span>
+            </button>
+          </div>
+        </form>
       </div>
     </div>
 

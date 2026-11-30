@@ -371,8 +371,142 @@ const CONFIG = {
     maskNames: "kb_maskNames",
     blockMaskNames: "kb_blockMaskNames",
     mamataReminded: "mamata_reminded",
-    verifiedDiscrepancies: "verified_discrepancies"
+    verifiedDiscrepancies: "verified_discrepancies",
+    liveProfile: "kb_live_profile",
+    installDismissed: "kb_install_dismissed"
   };
+
+  const DEFAULT_LIVE_PROFILE = {
+    name_en: "Arya Jena",
+    name_or: "ଆର୍ଯ୍ୟ ଜେନା",
+    worker_id: "ASHA-KHD-04",
+    ward_en: "Keranga · Ward 4",
+    ward_or: "କେରଙ୍ଗ · ୱାର୍ଡ ୪"
+  };
+
+  const DEMO_WORKER_PROFILE = {
+    name_en: "Sunita Mohanty",
+    name_or: "ସୁନୀତା ମହାନ୍ତି",
+    worker_id: "ASHA-KHD-042",
+    ward_en: "Ward 4, Khordha",
+    ward_or: "ୱାର୍ଡ ୪, ଖୋର୍ଦ୍ଧା"
+  };
+
+  const LIVE_EMPTY_STATE_COPY = {
+    or: "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଘର ଯୋଡ଼ା ହୋଇନାହିଁ — ପ୍ରଥମ ଭେଟ ରେକର୍ଡ କରିବାକୁ ମାଇକ୍ ଟ୍ୟାପ୍ କରନ୍ତୁ, କିମ୍ବା ନମୁନା ଦେଖିବାକୁ Demo ଚାଲୁ କରନ୍ତୁ।",
+    en: "No households recorded yet — tap the mic to log your first visit, or switch on Demo to explore sample data."
+  };
+
+  function normalizeWorkerProfile(raw, fallback) {
+    const base = fallback || DEFAULT_LIVE_PROFILE;
+    const src = raw && typeof raw === "object" ? raw : {};
+    const nameEn = String(src.name_en || base.name_en).trim() || base.name_en;
+    const nameOr = String(src.name_or || "").trim() || (nameEn === base.name_en ? base.name_or : nameEn);
+    const workerId = String(src.worker_id || base.worker_id).trim() || base.worker_id;
+    const wardEn = String(src.ward_en || base.ward_en).trim() || base.ward_en;
+    const wardOr = String(src.ward_or || "").trim() || (wardEn === base.ward_en ? base.ward_or : wardEn);
+    return {
+      name_en: nameEn,
+      name_or: nameOr,
+      worker_id: workerId,
+      ward_en: wardEn,
+      ward_or: wardOr
+    };
+  }
+
+  function loadLiveProfile() {
+    try {
+      const raw = localStorage.getItem(LS_KEYS.liveProfile);
+      if (!raw) {
+        localStorage.setItem(LS_KEYS.liveProfile, JSON.stringify(DEFAULT_LIVE_PROFILE));
+        return { ...DEFAULT_LIVE_PROFILE };
+      }
+      return normalizeWorkerProfile(JSON.parse(raw), DEFAULT_LIVE_PROFILE);
+    } catch (_e) {
+      return { ...DEFAULT_LIVE_PROFILE };
+    }
+  }
+
+  function saveLiveProfile(profile) {
+    const clean = normalizeWorkerProfile(profile, DEFAULT_LIVE_PROFILE);
+    try {
+      localStorage.setItem(LS_KEYS.liveProfile, JSON.stringify(clean));
+    } catch (_e) {}
+    return clean;
+  }
+
+  function getDemoSeedData(refNowMs) {
+    const ext =
+      typeof window !== "undefined" &&
+      window.KB_DEMO_DATA &&
+      typeof window.KB_DEMO_DATA === "object"
+        ? window.KB_DEMO_DATA
+        : null;
+    if (ext && Array.isArray(ext.households) && Array.isArray(ext.visits)) {
+      return {
+        profile: normalizeWorkerProfile(ext.profile, DEMO_WORKER_PROFILE),
+        households: ext.households,
+        visits: ext.visits,
+        supervisorBlock: ext.supervisorBlock || buildSeededBlockData(),
+        samples: ext.samples || DEMO_SAMPLES
+      };
+    }
+    const built = buildSeedData(refNowMs);
+    return {
+      profile: { ...DEMO_WORKER_PROFILE },
+      households: built.households,
+      visits: built.visits,
+      supervisorBlock: buildSeededBlockData(),
+      samples: DEMO_SAMPLES
+    };
+  }
+
+  function getActiveWorkerProfile() {
+    if (typeof state !== "undefined" && state.demoSessionActive) {
+      const ext =
+        typeof window !== "undefined" &&
+        window.KB_DEMO_DATA &&
+        window.KB_DEMO_DATA.profile
+          ? normalizeWorkerProfile(window.KB_DEMO_DATA.profile, DEMO_WORKER_PROFILE)
+          : DEMO_WORKER_PROFILE;
+      return ext;
+    }
+    return (typeof state !== "undefined" && state.liveProfile) || DEFAULT_LIVE_PROFILE;
+  }
+
+  function isOfflinePendingStatus(status) {
+    return status === "offline_audio" || status === "queued_offline";
+  }
+
+  function getPendingQueueSummary(queueList, isOfflineOverride, isSyncingOverride) {
+    const list = Array.isArray(queueList)
+      ? queueList
+      : typeof state !== "undefined" && Array.isArray(state.pendingQueue)
+      ? state.pendingQueue
+      : [];
+    const offlineItems = list.filter((q) => q && isOfflinePendingStatus(q.status));
+    const reviewItems = list.filter((q) => q && q.status === "pending_review");
+    const isOfflineNow =
+      typeof isOfflineOverride === "boolean"
+        ? isOfflineOverride
+        : Boolean(
+            (typeof state !== "undefined" && state.simOffline) ||
+              (typeof navigator !== "undefined" && navigator.onLine === false)
+          );
+    const isSyncing =
+      typeof isSyncingOverride === "boolean"
+        ? isSyncingOverride
+        : Boolean(typeof state !== "undefined" && state.isSyncingOffline);
+    return {
+      offlineCount: offlineItems.length,
+      reviewCount: reviewItems.length,
+      totalPending: offlineItems.length + reviewItems.length,
+      offlineItems,
+      reviewItems,
+      isOfflineNow,
+      isSyncing
+    };
+  }
 
   const SS_KEYS = {
     demoSessionActive: "kb_demo_active",
@@ -2209,13 +2343,17 @@ const CONFIG = {
     return null;
   }
 
-  function matchHousehold(text, households, locationHint) {
-    const lower = text.toLowerCase();
-    const spokenSahi = detectSpokenSahi(text);
+  const MATCH_CONFIDENCE_THRESHOLD = 0.85;
 
-    const headMatches = households.filter((hh) => {
-      const headEn = hh.headName.toLowerCase();
-      return lower.includes(headEn) || text.includes(hh.headOdia);
+  function matchHousehold(text, households, locationHint) {
+    const list = Array.isArray(households) ? households : [];
+    const raw = String(text || "");
+    const lower = raw.toLowerCase();
+    const spokenSahi = detectSpokenSahi(raw);
+
+    const headMatches = list.filter((hh) => {
+      const headEn = String(hh.headName || "").toLowerCase();
+      return (headEn && lower.includes(headEn)) || (hh.headOdia && raw.includes(hh.headOdia));
     });
 
     const isRameshBalia =
@@ -2228,14 +2366,17 @@ const CONFIG = {
         if (exact) {
           return {
             status: "matched",
+            confidence: 0.96,
             household: exact,
+            candidates: headMatches.slice(0, 4),
             matchReason: `ରମେଶ ବାଲିଆ · ${exact.sahiOdia} (${exact.hhId})`
           };
         }
       }
       return {
         status: "ambiguous",
-        candidates: headMatches,
+        confidence: 0.52,
+        candidates: headMatches.slice(0, 4),
         promptOdia: "କେଉଁ ରମେଶ ବାଲିଆ? ଉପର ସାହି ନା ତଳ ସାହି?",
         promptEn: "Which Ramesh Balia? Upar Sahi or Tala Sahi?",
         locationNote:
@@ -2249,12 +2390,14 @@ const CONFIG = {
       const hh = headMatches[0];
       return {
         status: "matched",
+        confidence: 0.96,
         household: hh,
+        candidates: [hh],
         matchReason: `${hh.headOdia} · ${hh.sahiOdia} (${hh.hhId})`
       };
     }
 
-    const scored = households
+    const scored = list
       .map((hh) => {
         let score = 0;
         if (spokenSahi && hh.sahi === spokenSahi) score += 3;
@@ -2268,14 +2411,14 @@ const CONFIG = {
           score += 1;
         }
         for (const alias of hh.aliases || []) {
-          if (alias && (lower.includes(alias.toLowerCase()) || text.includes(alias))) {
+          if (alias && (lower.includes(alias.toLowerCase()) || raw.includes(alias))) {
             score += alias.includes(" ") ? 8 : 5;
           }
         }
         for (const m of hh.members || []) {
           const shortLow = (m.shortName || "").toLowerCase();
           if (shortLow && lower.includes(shortLow)) score += 4;
-          else if (m.odia && text.includes(m.odia)) score += 5;
+          else if (m.odia && raw.includes(m.odia)) score += 5;
         }
         return { hh, score };
       })
@@ -2285,25 +2428,51 @@ const CONFIG = {
     if (scored.length === 0) {
       return {
         status: "unmatched",
-        candidates: households.slice(0, 4),
+        confidence: 0,
+        candidates: list.slice(0, 4),
         matchReason: "ୱାର୍ଡ ୪ ର ଘର ଚିହ୍ନଟ ହୋଇପାରିଲା ନାହିଁ।"
       };
     }
 
-    if (scored.length >= 2 && scored[0].score === scored[1].score) {
+    const topScore = scored[0].score;
+    const secondScore = scored.length >= 2 ? scored[1].score : 0;
+    const margin = topScore - secondScore;
+    let confidence = 0.65;
+    if (topScore >= 8 && margin >= 3) confidence = 0.92;
+    else if (topScore >= 6 && margin >= 2) confidence = 0.86;
+    else if (margin === 0) confidence = 0.5;
+    else confidence = 0.74;
+
+    const topRanked = scored.slice(0, 4).map((s) => s.hh);
+    if (topRanked.length < 3 && list.length > topRanked.length) {
+      for (const hh of list) {
+        if (topRanked.length >= 4) break;
+        if (!topRanked.some((c) => c.hhId === hh.hhId)) {
+          topRanked.push(hh);
+        }
+      }
+    }
+
+    if (confidence < MATCH_CONFIDENCE_THRESHOLD) {
       return {
         status: "ambiguous",
-        candidates: [scored[0].hh, scored[1].hh],
-        promptOdia: "କେଉଁ ଘର? ଦୟାକରି ଠିକ୍ ଘର ବାଛନ୍ତୁ।",
-        promptEn: "Which household? Please select below.",
-        locationNote: "ସମାନ ନାମ ମିଳିଛି।"
+        confidence,
+        candidates: topRanked.slice(0, 4),
+        promptOdia: "ଏହି ଭେଟ କେଉଁ ଘର ପାଇଁ? ଦୟାକରି ଠିକ୍ ଘର ବାଛନ୍ତୁ।",
+        promptEn: "Which household is this visit for? Please select below.",
+        locationNote:
+          locationHint && locationHint.statusText
+            ? locationHint.statusText
+            : "ସମାନ ନାମ କିମ୍ବା ଅସ୍ପଷ୍ଟ ସୂଚନା ମିଳିଛି।"
       };
     }
 
     const top = scored[0].hh;
     return {
       status: "matched",
+      confidence,
       household: top,
+      candidates: topRanked.slice(0, 4),
       matchReason: `${top.headOdia} · ${top.sahiOdia} (${top.hhId})`
     };
   }
@@ -3278,21 +3447,38 @@ const CONFIG = {
   function collectWardPortalTransitions(households, refDate) {
     const items = [];
     for (const hh of households || []) {
+      if (!hh) continue;
+      const safeHhId = String(hh.hhId || "HH-WARD4").trim() || "HH-WARD4";
+      const safeHeadEn = String(hh.headName || hh.headOdia || safeHhId).trim() || safeHhId;
+      const safeHeadOr = String(hh.headOdia || hh.headName || safeHhId).trim() || safeHhId;
       for (const m of hh.members || []) {
+        if (!m) continue;
         const prof = deriveLifecycleProfile(m, hh, refDate, CONFIG);
-        if (prof.watchBanner) {
+        if (prof && prof.watchBanner) {
+          const safeMemberEn =
+            String(m.fullName || m.name || m.shortName || safeHeadEn).trim() ||
+            safeHeadEn;
+          const safeMemberOr =
+            String(m.fullOdia || m.odia || m.shortName || m.name || safeHeadOr).trim() ||
+            safeHeadOr;
+          const safeBucketEn =
+            String(prof.poshanBucketEn || prof.lifecycleStatus || "Portal Review").trim() ||
+            "Portal Review";
+          const safeBucketOr =
+            String(prof.poshanBucketOr || prof.pillLabelOr || "ପୋର୍ଟାଲ୍ ଯାଞ୍ଚ").trim() ||
+            "ପୋର୍ଟାଲ୍ ଯାଞ୍ଚ";
           items.push({
-            hhId: hh.hhId,
+            hhId: safeHhId,
             sahi: hh.sahi || "Ward 4",
-            sahiOdia: hh.sahiOdia || "",
-            headName: hh.headName || "",
-            headOdia: hh.headOdia || hh.headName || "",
-            memberName: m.fullName || m.name || "",
-            memberOdia: m.odia || m.shortName || m.name || "",
-            poshanBucket: prof.poshanBucketEn || prof.lifecycleStatus || "",
-            poshanBucketOr: prof.poshanBucketOr || prof.pillLabelOr || "",
-            bannerEn: prof.watchBanner.textEn || "",
-            bannerOr: prof.watchBanner.textOr || "",
+            sahiOdia: hh.sahiOdia || "ୱାର୍ଡ ୪",
+            headName: safeHeadEn,
+            headOdia: safeHeadOr,
+            memberName: safeMemberEn,
+            memberOdia: safeMemberOr,
+            poshanBucket: safeBucketEn,
+            poshanBucketOr: safeBucketOr,
+            bannerEn: String(prof.watchBanner.textEn || "Upcoming portal update").trim(),
+            bannerOr: String(prof.watchBanner.textOr || "ଆଗାମୀ ପୋର୍ଟାଲ୍ ଅପଡେଟ୍").trim(),
             tone: prof.watchBanner.tone || "amber",
             kind: prof.watchBanner.kind || "migration",
             household: hh,
@@ -3309,6 +3495,24 @@ const CONFIG = {
       return da - db;
     });
     return items;
+  }
+
+  function formatTransitionDisplayTitle(tr, isEn) {
+    if (!tr) return isEn ? "Household Member" : "ପରିବାର ସଦସ୍ୟ";
+    const memberLbl = String(
+      isEn
+        ? tr.memberName || tr.memberOdia || tr.headName || tr.hhId || "Member"
+        : tr.memberOdia || tr.memberName || tr.headOdia || tr.hhId || "ସଦସ୍ୟ"
+    ).trim();
+    const headLbl = String(
+      isEn
+        ? tr.headName || tr.headOdia || ""
+        : tr.headOdia || tr.headName || ""
+    ).trim();
+    if (!headLbl || headLbl.toLowerCase() === memberLbl.toLowerCase()) {
+      return memberLbl;
+    }
+    return `${memberLbl} (${headLbl})`;
   }
 
   // =========================================================================
@@ -4217,24 +4421,117 @@ const CONFIG = {
     });
   }
 
+  // Safari Private Mode IDB Blob fallback helpers
+  function serializeBlobForStorage(blob) {
+    if (!blob || typeof Blob === "undefined" || !(blob instanceof Blob)) {
+      return Promise.resolve(blob);
+    }
+    return new Promise((resolve) => {
+      try {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = typeof reader.result === "string" ? reader.result : "";
+          const commaIdx = dataUrl.indexOf(",");
+          const base64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : "";
+          resolve({
+            __kbBlob: true,
+            type: blob.type || "application/octet-stream",
+            base64
+          });
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      } catch (_e) {
+        resolve(null);
+      }
+    });
+  }
+
+  function reconstructBlobFromStorage(val) {
+    if (!val || typeof val !== "object" || val.__kbBlob !== true) return val;
+    try {
+      const b64 = String(val.base64 || "");
+      const binary = atob(b64);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: val.type || "application/octet-stream" });
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function rehydrateRecordBlobs(rec) {
+    if (!rec || typeof rec !== "object") return rec;
+    let cloned = null;
+    for (const key of ["audioBlob", "photoBlob"]) {
+      if (rec[key] && typeof rec[key] === "object" && rec[key].__kbBlob === true) {
+        if (!cloned) cloned = { ...rec };
+        cloned[key] = reconstructBlobFromStorage(rec[key]);
+      }
+    }
+    return cloned || rec;
+  }
+
+  async function prepareRecordForSafariFallback(rec) {
+    if (!rec || typeof rec !== "object") return rec;
+    const copy = { ...rec };
+    for (const key of ["audioBlob", "photoBlob"]) {
+      if (copy[key] && typeof Blob !== "undefined" && copy[key] instanceof Blob) {
+        copy[key] = await serializeBlobForStorage(copy[key]);
+      }
+    }
+    return copy;
+  }
+
   async function dbGetAll(storeName, explicitDbName) {
     const db = await openDB(explicitDbName);
-    return new Promise((resolve, reject) => {
+    const rawList = await new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, "readonly");
       const req = tx.objectStore(storeName).getAll();
       req.onsuccess = () => resolve(req.result || []);
       req.onerror = () => reject(req.error);
     });
+    return rawList.map(rehydrateRecordBlobs);
   }
 
   async function dbPut(storeName, value, explicitDbName) {
     const db = await openDB(explicitDbName);
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readwrite");
-      tx.objectStore(storeName).put(value);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    const runPut = (payload) =>
+      new Promise((resolve, reject) => {
+        try {
+          const tx = db.transaction(storeName, "readwrite");
+          tx.objectStore(storeName).put(payload);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error("IDB put error"));
+          tx.onabort = () => reject(tx.error || new Error("IDB put aborted"));
+        } catch (err) {
+          reject(err);
+        }
+      });
+
+    try {
+      await runPut(value);
+    } catch (err) {
+      // Safari Private Mode throws DataCloneError / UnknownError on Blob storage
+      const hasBlob =
+        value &&
+        typeof value === "object" &&
+        typeof Blob !== "undefined" &&
+        (value.audioBlob instanceof Blob || value.photoBlob instanceof Blob);
+      if (!hasBlob) throw err;
+      const serialized = await prepareRecordForSafariFallback(value);
+      await runPut(serialized);
+    }
+  }
+
+  async function savePendingCapture(record) {
+    await dbPut("pendingQueue", record);
+    await refreshDataFromDB();
+    renderHeaderAndDrawer();
+    return record;
   }
 
   async function dbDelete(storeName, key, explicitDbName) {
@@ -4260,9 +4557,10 @@ const CONFIG = {
   async function seedDatabaseIfEmpty(forceReset) {
     // Strictly seed ONLY kb_demo — NEVER seed kb_live!
     const dbName = DB_NAMES.demo;
+    const demoBundle = getDemoSeedData();
     const existing = forceReset ? [] : await dbGetAll("households", dbName);
     if (!forceReset && existing.length >= 12) {
-      const fresh = buildSeedData();
+      const fresh = demoBundle;
       const freshMap = new Map(fresh.households.map((fh) => [fh.hhId, fh]));
       const freshRedVisit = fresh.visits.find((v) => v.id === "seed-011-1");
       for (const curHh of existing) {
@@ -4320,7 +4618,7 @@ const CONFIG = {
       return;
     }
 
-    const { households, visits } = buildSeedData();
+    const { households, visits } = demoBundle;
     if (forceReset) {
       await dbClear("households", dbName);
       await dbClear("visits", dbName);
@@ -4442,112 +4740,169 @@ const CONFIG = {
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
-  function getLocationHint() {
-    return new Promise((resolve) => {
-      if (typeof navigator === "undefined" || !navigator.geolocation) {
-        resolve({
-          nearestHamlet: null,
-          accuracyBand: null,
-          strength: "none",
-          statusText: "Location unclear — please say the Sahi"
-        });
-        return;
-      }
+  function buildLocationHintFromFix(bestFix) {
+    if (!bestFix) {
+      return {
+        nearestHamlet: null,
+        accuracyBand: null,
+        strength: "none",
+        statusText: "Location unclear — please say the Sahi"
+      };
+    }
 
-      let bestFix = null;
-      let settled = false;
-      let watchId = null;
+    const { latitude, longitude, accuracy } = bestFix;
+    const distFromWard = haversineMeters(
+      latitude,
+      longitude,
+      WARD4_CENTRE.lat,
+      WARD4_CENTRE.lng
+    );
+    if (distFromWard > 5000) {
+      return {
+        nearestHamlet: null,
+        accuracyBand: null,
+        strength: "ignored",
+        statusText: "Outside Ward 4 · location ignored"
+      };
+    }
 
-      function finish() {
-        if (settled) return;
-        settled = true;
-        if (watchId !== null) {
-          try {
-            navigator.geolocation.clearWatch(watchId);
-          } catch (_e) {}
-        }
-        if (!bestFix) {
-          resolve({
-            nearestHamlet: null,
-            accuracyBand: null,
-            strength: "none",
-            statusText: "Location unclear — please say the Sahi"
-          });
-          return;
-        }
+    const nearest = SAHI_POINTS.reduce((closest, point) => {
+      const d = haversineMeters(latitude, longitude, point.lat, point.lng);
+      if (!closest || d < closest.dist) return { name: point.name, dist: d };
+      return closest;
+    }, null);
 
-        const { latitude, longitude, accuracy } = bestFix;
-        const distFromWard = haversineMeters(
-          latitude,
-          longitude,
-          WARD4_CENTRE.lat,
-          WARD4_CENTRE.lng
-        );
-        if (distFromWard > 5000) {
-          resolve({
-            nearestHamlet: null,
-            accuracyBand: null,
-            strength: "ignored",
-            statusText: "Outside Ward 4 · location ignored"
-          });
-          return;
-        }
+    const roundedAcc = Math.round(accuracy);
+    if (accuracy <= 50) {
+      return {
+        nearestHamlet: nearest ? nearest.name : null,
+        accuracyBand: `±${roundedAcc} m`,
+        strength: "strong",
+        statusText: `Location · ${nearest.name} · ±${roundedAcc} m`
+      };
+    }
+    if (accuracy <= 150) {
+      return {
+        nearestHamlet: nearest ? nearest.name : null,
+        accuracyBand: `±${roundedAcc} m`,
+        strength: "weak",
+        statusText: `Location approximate · ±${roundedAcc} m`
+      };
+    }
+    return {
+      nearestHamlet: null,
+      accuracyBand: `±${roundedAcc} m`,
+      strength: "none",
+      statusText: "Location unclear — please say the Sahi"
+    };
+  }
 
-        const nearest = SAHI_POINTS.reduce((closest, point) => {
-          const d = haversineMeters(latitude, longitude, point.lat, point.lng);
-          if (!closest || d < closest.dist) return { name: point.name, dist: d };
-          return closest;
-        }, null);
+  // Fast Mic-On GPS Watch: starts on mic start, auto-locks early <= 30m, caps post-stop wait at 1.2s
+  const recordingGpsSession = {
+    watchId: null,
+    bestFix: null,
+    settled: false,
+    waiters: []
+  };
 
-        const roundedAcc = Math.round(accuracy);
-        if (accuracy <= 50) {
-          resolve({
-            nearestHamlet: nearest ? nearest.name : null,
-            accuracyBand: `±${roundedAcc} m`,
-            strength: "strong",
-            statusText: `Location · ${nearest.name} · ±${roundedAcc} m`
-          });
-        } else if (accuracy <= 150) {
-          resolve({
-            nearestHamlet: nearest ? nearest.name : null,
-            accuracyBand: `±${roundedAcc} m`,
-            strength: "weak",
-            statusText: `Location approximate · ±${roundedAcc} m`
-          });
-        } else {
-          resolve({
-            nearestHamlet: null,
-            accuracyBand: `±${roundedAcc} m`,
-            strength: "none",
-            statusText: "Location unclear — please say the Sahi"
-          });
-        }
-      }
-
-      const timer = setTimeout(finish, 8000);
+  function clearRecordingGpsWatch() {
+    if (
+      recordingGpsSession.watchId !== null &&
+      typeof navigator !== "undefined" &&
+      navigator.geolocation
+    ) {
       try {
-        watchId = navigator.geolocation.watchPosition(
-          (pos) => {
-            if (!pos || !pos.coords) return;
-            if (!bestFix || pos.coords.accuracy < bestFix.accuracy) {
-              bestFix = {
-                latitude: pos.coords.latitude,
-                longitude: pos.coords.longitude,
-                accuracy: pos.coords.accuracy
-              };
+        navigator.geolocation.clearWatch(recordingGpsSession.watchId);
+      } catch (_e) {}
+    }
+    recordingGpsSession.watchId = null;
+  }
+
+  function startRecordingGpsWatch() {
+    clearRecordingGpsWatch();
+    recordingGpsSession.bestFix = null;
+    recordingGpsSession.settled = false;
+    recordingGpsSession.waiters = [];
+
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      recordingGpsSession.settled = true;
+      return;
+    }
+
+    try {
+      recordingGpsSession.watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (!pos || !pos.coords) return;
+          const fix = {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy
+          };
+          if (
+            !recordingGpsSession.bestFix ||
+            fix.accuracy < recordingGpsSession.bestFix.accuracy
+          ) {
+            recordingGpsSession.bestFix = fix;
+          }
+          if (fix.accuracy <= 30) {
+            recordingGpsSession.settled = true;
+            clearRecordingGpsWatch();
+            const hint = buildLocationHintFromFix(recordingGpsSession.bestFix);
+            while (recordingGpsSession.waiters.length > 0) {
+              const fn = recordingGpsSession.waiters.shift();
+              fn(hint);
             }
-          },
-          () => {
-            clearTimeout(timer);
-            finish();
-          },
-          { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-        );
-      } catch (_err) {
+          }
+        },
+        () => {
+          recordingGpsSession.settled = true;
+          clearRecordingGpsWatch();
+          const hint = buildLocationHintFromFix(recordingGpsSession.bestFix);
+          while (recordingGpsSession.waiters.length > 0) {
+            const fn = recordingGpsSession.waiters.shift();
+            fn(hint);
+          }
+        },
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 }
+      );
+    } catch (_e) {
+      recordingGpsSession.settled = true;
+    }
+  }
+
+  function stopAndResolveGpsHint(maxWaitMs) {
+    const capMs = typeof maxWaitMs === "number" ? maxWaitMs : 1200;
+    if (
+      recordingGpsSession.settled ||
+      (recordingGpsSession.bestFix && recordingGpsSession.bestFix.accuracy <= 50)
+    ) {
+      clearRecordingGpsWatch();
+      recordingGpsSession.settled = true;
+      return Promise.resolve(buildLocationHintFromFix(recordingGpsSession.bestFix));
+    }
+
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (hint) => {
+        if (done) return;
+        done = true;
         clearTimeout(timer);
-        finish();
-      }
+        clearRecordingGpsWatch();
+        recordingGpsSession.settled = true;
+        resolve(hint || buildLocationHintFromFix(recordingGpsSession.bestFix));
+      };
+      recordingGpsSession.waiters.push(finish);
+      const timer = setTimeout(() => finish(), capMs);
     });
+  }
+
+  function getLocationHint(maxWaitMs) {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      return Promise.resolve(buildLocationHintFromFix(null));
+    }
+    const capMs = typeof maxWaitMs === "number" ? maxWaitMs : 1200;
+    startRecordingGpsWatch();
+    return stopAndResolveGpsHint(capMs);
   }
 
   function getSimulatedLocationHint(simMidway) {
@@ -4901,7 +5256,16 @@ const CONFIG = {
     clearLiveConfirming: false,
     clearLiveTimerId: null,
     demoLaunchAnimating: false,
-    demoStaggerNextRender: false
+    demoStaggerNextRender: false,
+    // v3.6 additions: kb_live.profile, return-to-origin nav, map picker, honest offline & 2-stage voice
+    liveProfile: { ...DEFAULT_LIVE_PROFILE },
+    navOrigin: "ward_list", // "pending_review" | "ward_map" | "ward_list" | "supervisor" | "record"
+    navOriginTab: "ward",
+    mapPickerCallback: null,
+    isSyncingOffline: false,
+    lastOfflineSavedId: null,
+    disambigSearchQuery: "",
+    voiceStage: null // null | "listening" | "organizing" | "saving"
   };
 
   // Single module-level audio & photo ObjectURL tracker (strict memory hygiene)
@@ -4916,6 +5280,13 @@ const CONFIG = {
     queueId: null
   };
 
+  const inlineOfflineAudio = {
+    url: null,
+    queueId: null,
+    isPlaying: false,
+    simTimerId: null
+  };
+
   function makePendingQueueId() {
     return (
       "pq_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)
@@ -4926,7 +5297,11 @@ const CONFIG = {
     const f = fields || {};
     const captureType = f.captureType === "photo" ? "photo" : "audio";
     const status =
-      f.status === "pending_review" ? "pending_review" : "queued_offline";
+      f.status === "pending_review"
+        ? "pending_review"
+        : f.status === "queued_offline"
+        ? "queued_offline"
+        : "offline_audio";
     const defaultMime =
       captureType === "photo" ? "image/jpeg" : "audio/webm;codecs=opus";
     const ctxHhId =
@@ -5182,6 +5557,11 @@ const CONFIG = {
     if (dot) {
       dot.classList.toggle("hidden", !state.demoSessionActive);
     }
+    const microPill = el("demo-gear-micro-pill");
+    if (microPill) {
+      microPill.classList.toggle("hidden", !state.demoSessionActive);
+      microPill.setAttribute("aria-hidden", String(!state.demoSessionActive));
+    }
   }
 
   function activateDemoCobrand(animate) {
@@ -5395,6 +5775,11 @@ const CONFIG = {
     state.mapDemoModeOverride = null;
     state.mapResolvedMode = "dorling";
     state.offlineTriageSession = null;
+    state.lastOfflineSavedId = null;
+    state.disambigSearchQuery = "";
+    state.mapPickerCallback = null;
+    state.navOrigin = "ward_list";
+    cleanupInlineOfflineAudio();
 
     loadModeScopedFlags();
     await refreshDataFromDB();
@@ -5414,11 +5799,11 @@ const CONFIG = {
   // =========================================================================
 
   const WORKER_GREETING_COPY = {
-    morning: { en: "Good morning,", or: "ସୁପ୍ରଭାତ," },
-    afternoon: { en: "Good afternoon,", or: "ଶୁଭ ଅପରାହ୍ନ," },
-    evening: { en: "Good evening,", or: "ଶୁଭ ସନ୍ଧ୍ୟା," },
-    welcome: { en: "Welcome,", or: "ସ୍ୱାଗତ," },
-    namaskar: { en: "Welcome back,", or: "ନମସ୍କାର," }
+    morning: { en: "Good morning,", or: "ନମସ୍କାର," },
+    afternoon: { en: "Good afternoon,", or: "ନମସ୍କାର," },
+    evening: { en: "Good evening,", or: "ନମସ୍କାର," },
+    welcome: { en: "Good morning,", or: "ନମସ୍କାର," },
+    namaskar: { en: "Good morning,", or: "ନମସ୍କାର," }
   };
 
   function getCurrentTimeBucket(dateObj) {
@@ -5429,38 +5814,100 @@ const CONFIG = {
     return "evening";
   }
 
-  function pickInitialGreeting(dateObj, randomFn) {
+  function pickInitialGreeting(dateObj) {
     const bucket = getCurrentTimeBucket(dateObj);
-    const r = typeof randomFn === "function" ? randomFn() : Math.random();
-    if (r < 0.25) {
-      return {
-        bucket,
-        greetingKey: r < 0.125 ? "welcome" : "namaskar"
-      };
-    }
     return { bucket, greetingKey: bucket };
   }
 
   function renderWorkerGreeting() {
     const isEn = state.lang === "en";
+    const profile = getActiveWorkerProfile();
+    const bucket = getCurrentTimeBucket();
+    state.lastTimeBucket = bucket;
+    state.greetingKey = bucket;
+
     const eyebrowEl = el("worker-greeting-eyebrow");
     const nameEl = el("worker-greeting-title");
     const subEl = el("worker-greeting-sub");
-    const entry =
-      WORKER_GREETING_COPY[state.greetingKey] || WORKER_GREETING_COPY.morning;
+    const entry = WORKER_GREETING_COPY[bucket] || WORKER_GREETING_COPY.morning;
     if (eyebrowEl) {
       eyebrowEl.textContent = isEn ? entry.en : entry.or;
       eyebrowEl.setAttribute("lang", isEn ? "en" : "or");
     }
     if (nameEl) {
-      nameEl.textContent = isEn ? "Sunita Mohanty" : "ସୁନୀତା ମହାନ୍ତି";
+      nameEl.textContent = isEn ? profile.name_en : profile.name_or;
       nameEl.setAttribute("lang", isEn ? "en" : "or");
     }
     if (subEl) {
-      subEl.textContent = isEn
-        ? "ASHA-KHD-042 · Ward 4, Khordha"
-        : "ASHA-KHD-042 · ୱାର୍ଡ ୪, ଖୋର୍ଦ୍ଧା";
+      const wardLabel = isEn ? profile.ward_en : profile.ward_or;
+      subEl.textContent = `${profile.worker_id} · ${wardLabel}`;
     }
+  }
+
+  function openProfileSheet() {
+    if (state.demoSessionActive) {
+      showAppToast(
+        state.lang === "en"
+          ? "Demo profile is read-only · Exit Demo to edit your profile"
+          : "ଡେମୋ ପରିଚୟ ବଦଳାଯାଇପାରିବ ନାହିଁ · ନିଜ ପରିଚୟ ପାଇଁ ଡେମୋ ବନ୍ଦ କରନ୍ତୁ"
+      );
+      return;
+    }
+    const sheet = el("profile-sheet");
+    if (!sheet) return;
+    const isEn = state.lang === "en";
+    const p = state.liveProfile || DEFAULT_LIVE_PROFILE;
+    setText("profile-sheet-title", isEn ? "Worker Profile" : "କର୍ମୀ ପରିଚୟ");
+    setText(
+      "profile-sheet-subtitle",
+      isEn ? "Saved locally for Live Mode" : "ଲାଇଭ୍ ମୋଡ୍ ପାଇଁ ଏହି ଫୋନ୍‌ରେ ସେଭ୍ ହୁଏ"
+    );
+    setText("profile-sheet-close-label", isEn ? "× Close" : "× ବନ୍ଦ");
+    setText("profile-save-label", isEn ? "Save Profile" : "ସେଭ୍ କରନ୍ତୁ");
+
+    const setVal = (id, v) => {
+      const n = el(id);
+      if (n) n.value = v || "";
+    };
+    setVal("profile-name-en", p.name_en);
+    setVal("profile-name-or", p.name_or);
+    setVal("profile-worker-id", p.worker_id);
+    setVal("profile-ward-en", p.ward_en);
+    setVal("profile-ward-or", p.ward_or);
+
+    sheet.classList.remove("hidden");
+    requestAnimationFrame(() => sheet.classList.add("is-open"));
+  }
+
+  function closeProfileSheet() {
+    const sheet = el("profile-sheet");
+    if (!sheet || sheet.classList.contains("hidden")) return;
+    sheet.classList.remove("is-open");
+    setTimeout(() => sheet.classList.add("hidden"), 220);
+  }
+
+  function saveProfileEditorForm(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    const getVal = (id) => {
+      const n = el(id);
+      return n ? String(n.value || "").trim() : "";
+    };
+    const nextProfile = saveLiveProfile({
+      name_en: getVal("profile-name-en"),
+      name_or: getVal("profile-name-or"),
+      worker_id: getVal("profile-worker-id"),
+      ward_en: getVal("profile-ward-en"),
+      ward_or: getVal("profile-ward-or")
+    });
+    state.liveProfile = nextProfile;
+    renderWorkerGreeting();
+    if (state.role === "supervisor") {
+      renderSupervisorDashboard();
+    }
+    closeProfileSheet();
+    showAppToast(
+      state.lang === "en" ? "Worker profile updated" : "କର୍ମୀ ପରିଚୟ ସେଭ୍ ହେଲା"
+    );
   }
 
   // =========================================================================
@@ -5744,31 +6191,57 @@ const CONFIG = {
     );
     setText("listen-priority-label", isEn ? "Listen" : "ଶୁଣନ୍ତୁ · Listen");
 
-    // Live Blank-Slate Onboarding Card (Pillar 1)
+    // Live Blank-Slate Onboarding Card (Pillar 1 + v3.6 calm empty state copy)
     setText(
       "onboard-title",
-      isEn ? "Ready for your first household" : "ଆପଣଙ୍କ ପ୍ରଥମ ଘର ପାଇଁ ପ୍ରସ୍ତୁତ"
+      isEn ? "Ready for your first visit" : "ପ୍ରଥମ ଭେଟ ପାଇଁ ପ୍ରସ୍ତୁତ"
     );
     setText(
       "onboard-hint",
-      isEn
-        ? "Speak a household name, Sahi, and update — or explore a 12-family practice ward."
-        : "ଘରର ନାମ, ସାହି ଓ ମାପ କୁହନ୍ତୁ — କିମ୍ବା ୧୨ଟି ପରିବାର ସହିତ ଅଭ୍ୟାସ କରନ୍ତୁ।"
+      isEn ? LIVE_EMPTY_STATE_COPY.en : LIVE_EMPTY_STATE_COPY.or
     );
     setText("onboard-speak-label", isEn ? "Speak First Visit" : "ପ୍ରଥମ ଭେଟ କୁହନ୍ତୁ");
     setText(
       "onboard-demo-label",
-      isEn ? "▶ Learn with Sample Ward" : "▶ ନମୁନା ୱାର୍ଡରେ ଶିଖନ୍ତୁ"
+      isEn ? "▶ Explore Sample Data" : "▶ ନମୁନା ଦେଖନ୍ତୁ (Demo)"
+    );
+    setText(
+      "sup-empty-text",
+      isEn ? LIVE_EMPTY_STATE_COPY.en : LIVE_EMPTY_STATE_COPY.or
+    );
+    setText("offline-anchor-map-label", isEn ? "Pick from Map" : "ମାନଚିତ୍ରରୁ ବାଛନ୍ତୁ");
+    setText("disambig-pick-map-label", isEn ? "Pick from Map" : "ମାନଚିତ୍ରରୁ ବାଛନ୍ତୁ");
+    const disambigSearchEl = el("disambig-search-input");
+    if (disambigSearchEl) {
+      disambigSearchEl.placeholder = isEn
+        ? "Search all households..."
+        : "ସବୁ ଘର ମଧ୍ୟରୁ ଖୋଜନ୍ତୁ...";
+    }
+    setText(
+      "offline-inline-title",
+      isEn ? "Saved on phone (offline)" : "ଫୋନ୍‌ରେ ଅଡିଓ ସେଭ୍ ହେଲା"
+    );
+    setText(
+      "offline-inline-sub",
+      isEn
+        ? "Audio will be organized automatically when network returns."
+        : "ନେଟୱର୍କ ମିଳିଲେ ଆପେ ଯାଞ୍ଚ ପାଇଁ ପ୍ରସ୍ତୁତ ହେବ।"
+    );
+    setText(
+      "offline-inline-tag-label",
+      isEn ? "Tag house now (optional)" : "ଘର ଟ୍ୟାଗ୍ କରନ୍ତୁ (ଇଚ୍ଛାଧୀନ)"
     );
 
     // Ward List View
     setText("ward-list-title", isEn ? "Ward 4 Households" : "ୱାର୍ଡ ୪ ଘର ତାଲିକା");
     const hhCount = state.households.length;
+    const activeProf = getActiveWorkerProfile();
+    const wardDisplay = isEn ? activeProf.ward_en : activeProf.ward_or;
     setText(
       "ward-list-sub",
       isEn
-        ? `Ward 4, Khordha · ${hhCount} ${hhCount === 1 ? "household" : "households"} stored on this phone`
-        : `ୱାର୍ଡ ୪, ଖୋର୍ଦ୍ଧା · ${toOdiaDigits(hhCount)}ଟି ଘର ଏହି ଫୋନ୍ରେ ଅଛି`
+        ? `${wardDisplay} · ${hhCount} ${hhCount === 1 ? "household" : "households"} stored on this phone`
+        : `${wardDisplay} · ${toOdiaDigits(hhCount)}ଟି ଘର ଏହି ଫୋନ୍ରେ ଅଛି`
     );
     const wardSearch = el("ward-search");
     if (wardSearch) {
@@ -5777,9 +6250,8 @@ const CONFIG = {
         : "ନାମ, HH-ID, ସାହି କିମ୍ବା ଶିଶୁ ଖୋଜନ୍ତୁ...";
     }
 
-    // Household Card & Verification Card
-    const backSpan = document.querySelector("#back-to-ward-btn span");
-    if (backSpan) backSpan.textContent = isEn ? "Ward 4 List" : "ୱାର୍ଡ ୪ ତାଲିକା";
+    // Household Card & Verification Card: unified return-to-origin back button
+    updateBackToOriginButton();
 
     const subConfirmSpans = document.querySelectorAll("#subtab-confirm span");
     if (subConfirmSpans.length >= 2) {
@@ -6174,6 +6646,10 @@ const CONFIG = {
     mic_denied: {
       or: "ମାଇକ୍ ଅନୁମତି ମିଳିଲା ନାହିଁ। ଦୟାକରି ଟାଇପ୍ କରନ୍ତୁ କିମ୍ବା ଖାତାର ଫଟୋ ଉଠାନ୍ତୁ।",
       en: "Microphone permission was denied. Please type or photograph a paper note."
+    },
+    https_required: {
+      or: "ମାଇକ୍ ପାଇଁ HTTPS ଆବଶ୍ୟକ। ଦୟାକରି HTTPS ରେ ଖୋଲନ୍ତୁ କିମ୍ବା ଟାଇପ୍ / ଖାତା ଫଟୋ ବ୍ୟବହାର କରନ୍ତୁ।",
+      en: "Microphone requires HTTPS. Please open over HTTPS, or type / photograph a paper note."
     },
     unsupported: {
       or: "ଏହି ବ୍ରାଉଜରରେ ସିଧା ଭଏସ୍ ଟାଇପିଂ ଉପଲବ୍ଧ ନାହିଁ। ଦୟାକରି ଟାଇପ୍ କରନ୍ତୁ କିମ୍ବା ଖାତାର ଫଟୋ ଉଠାନ୍ତୁ।",
@@ -6879,9 +7355,11 @@ const CONFIG = {
     }
   }
 
-  function openMapSheet() {
+  function openMapSheet(pickerCallback) {
     const sheet = el("map-sheet");
     if (!sheet) return;
+    state.mapPickerCallback =
+      typeof pickerCallback === "function" ? pickerCallback : null;
     if (state.mapSheetCloseTimerId) {
       clearTimeout(state.mapSheetCloseTimerId);
       state.mapSheetCloseTimerId = null;
@@ -6896,6 +7374,7 @@ const CONFIG = {
 
   function closeMapSheet() {
     const sheet = el("map-sheet");
+    state.mapPickerCallback = null;
     if (!sheet || sheet.classList.contains("hidden")) return;
     sheet.classList.remove("is-open");
     if (state.mapSheetCloseTimerId) {
@@ -6972,8 +7451,13 @@ const CONFIG = {
     listEl.querySelectorAll("[data-sheet-hh]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const hhId = btn.getAttribute("data-sheet-hh");
+        const pickerCb = state.mapPickerCallback;
         closeMapSheet();
-        openHouseholdCard(hhId, "history");
+        if (typeof pickerCb === "function") {
+          pickerCb(hhId);
+          return;
+        }
+        openHouseholdCard(hhId, "history", "ward_map");
       });
     });
   }
@@ -7160,10 +7644,12 @@ const CONFIG = {
   }
 
   function renderHeaderAndDrawer() {
-    el("toggle-offline").checked = state.simOffline;
-    el("toggle-midway").checked = state.simMidway;
+    const toggleOff = el("toggle-offline");
+    if (toggleOff) toggleOff.checked = state.simOffline;
+    const toggleMid = el("toggle-midway");
+    if (toggleMid) toggleMid.checked = state.simMidway;
 
-    // Option B: Conditional Slim Amber Offline Status Dock directly beneath header
+    // Single-source-of-truth pending count & conditional amber offline dock
     const dock = el("offline-status-dock");
     const dockText = el("offline-dock-text");
     const dockReviewBtn = el("offline-dock-review-btn");
@@ -7172,27 +7658,25 @@ const CONFIG = {
     if (!dock) return;
 
     const isEn = state.lang === "en";
-    const isOfflineNow = state.simOffline || !navigator.onLine;
-    const queuedItems = state.pendingQueue.filter(
-      (q) => q.status === "queued_offline"
-    );
-    const pendingItems = state.pendingQueue.filter(
-      (q) => q.status === "pending_review"
-    );
+    const summary = getPendingQueueSummary();
 
-    if (isOfflineNow) {
-      dock.classList.remove("hidden");
-      dock.classList.remove("is-review-ready");
+    if (summary.isSyncing) {
+      dock.classList.remove("hidden", "is-review-ready");
       if (dockText) {
         dockText.setAttribute("lang", isEn ? "en" : "or");
-        dockText.textContent =
-          queuedItems.length > 0
-            ? isEn
-              ? `Offline · ${queuedItems.length} saved on phone`
-              : `ଅଫ୍ଲାଇନ୍ · ${toOdiaDigits(queuedItems.length)}ଟି ଫୋନ୍ରେ ସେଭ୍ ଅଛି`
-            : isEn
-            ? "Offline · Voice clips save on phone"
-            : "ଅଫ୍ଲାଇନ୍ · କଥା ଫୋନ୍ରେ ସେଭ୍ ହେବ";
+        dockText.textContent = isEn
+          ? "Organizing saved offline visits…"
+          : "ଅଫ୍ଲାଇନ୍ ଭେଟଗୁଡ଼ିକ ସଜାଯାଉଛି…";
+      }
+      if (dockReviewBtn) dockReviewBtn.classList.add("hidden");
+      if (dockSavedNote) dockSavedNote.classList.add("hidden");
+    } else if (summary.isOfflineNow && summary.offlineCount > 0) {
+      dock.classList.remove("hidden", "is-review-ready");
+      if (dockText) {
+        dockText.setAttribute("lang", isEn ? "en" : "or");
+        dockText.textContent = isEn
+          ? `Offline · ${summary.offlineCount} saved on phone`
+          : `ଅଫ୍ଲାଇନ୍ · ${toOdiaDigits(summary.offlineCount)}ଟି ଫୋନ୍ରେ ସେଭ୍ ଅଛି`;
       }
       if (dockReviewBtn) dockReviewBtn.classList.add("hidden");
       if (dockSavedNote) {
@@ -7200,15 +7684,14 @@ const CONFIG = {
         dockSavedNote.setAttribute("lang", isEn ? "en" : "or");
         dockSavedNote.textContent = isEn ? "Saved on phone" : "ଫୋନ୍ରେ ସେଭ୍ ହେଲା";
       }
-    } else if (pendingItems.length > 0 || queuedItems.length > 0) {
-      const readyCount = pendingItems.length + queuedItems.length;
+    } else if (!summary.isOfflineNow && summary.totalPending > 0) {
       dock.classList.remove("hidden");
       dock.classList.add("is-review-ready");
       if (dockText) {
         dockText.setAttribute("lang", isEn ? "en" : "or");
         dockText.textContent = isEn
-          ? `Online · ${readyCount} offline ${readyCount === 1 ? "visit" : "visits"} ready`
-          : `ଅନ୍ଲାଇନ୍ · ${toOdiaDigits(readyCount)}ଟି ଅଫ୍ଲାଇନ୍ ଭେଟ ବାକି ଅଛି`;
+          ? `Online · ${summary.totalPending} pending ${summary.totalPending === 1 ? "visit" : "visits"} ready`
+          : `ଅନ୍ଲାଇନ୍ · ${toOdiaDigits(summary.totalPending)}ଟି ଭେଟ ଯାଞ୍ଚ ବାକି ଅଛି`;
       }
       if (dockReviewBtn) dockReviewBtn.classList.remove("hidden");
       if (dockReviewLabel) {
@@ -7449,7 +7932,9 @@ const CONFIG = {
 
     const item = state.activeOfflineAnchorId
       ? state.pendingQueue.find(
-          (q) => q.id === state.activeOfflineAnchorId && q.status === "queued_offline"
+          (q) =>
+            q.id === state.activeOfflineAnchorId &&
+            isOfflinePendingStatus(q.status)
         )
       : null;
 
@@ -7636,23 +8121,46 @@ const CONFIG = {
   }
 
   async function processQueuedOfflineToPendingReview() {
-    const queued = state.pendingQueue.filter(
-      (q) => q.status === "queued_offline"
+    const queued = state.pendingQueue.filter((q) =>
+      isOfflinePendingStatus(q.status)
     );
     if (queued.length === 0) return 0;
 
-    for (const item of queued) {
-      item.extractedDraft = buildExtractedDraftForQueueItem(item);
-      item.status = "pending_review";
-      await dbPut("pendingQueue", item);
-    }
-
-    state.activeOfflineAnchorId = null;
-    state.offlineAnchorSearch = "";
-    await refreshDataFromDB();
+    state.isSyncingOffline = true;
     renderHeaderAndDrawer();
-    if (state.role === "asha" && state.activeTab === "record") {
-      renderRecordTab();
+    try {
+      for (const item of queued) {
+        if (
+          CONFIG.WORKER_URL &&
+          item.captureType === "audio" &&
+          item.audioBlob &&
+          !item.rawTranscript
+        ) {
+          try {
+            const res = await extractFromCapture(item.audioBlob, "audio", {
+              lang: state.lang === "en" ? "en-IN" : "or-IN"
+            });
+            if (res && res.transcript) {
+              item.rawTranscript = res.transcript;
+            }
+          } catch (_e) {}
+        }
+        item.extractedDraft = buildExtractedDraftForQueueItem(item);
+        item.status = "pending_review";
+        await dbPut("pendingQueue", item);
+      }
+
+      state.activeOfflineAnchorId = null;
+      state.offlineAnchorSearch = "";
+      state.lastOfflineSavedId = null;
+      cleanupInlineOfflineAudio();
+      await refreshDataFromDB();
+    } finally {
+      state.isSyncingOffline = false;
+      renderHeaderAndDrawer();
+      if (state.role === "asha" && state.activeTab === "record") {
+        renderRecordTab();
+      }
     }
     return queued.length;
   }
@@ -7682,8 +8190,9 @@ const CONFIG = {
         ? [state.activeDraft.queueId, state.activeDraft.photoQueueId].filter(Boolean)
         : []
     );
-    const readyItems = state.pendingQueue
-      .filter((q) => q.status === "pending_review" && !activeIds.has(q.id))
+    const summary = getPendingQueueSummary();
+    const readyItems = summary.reviewItems
+      .filter((q) => !activeIds.has(q.id))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
     if (readyItems.length === 0) {
@@ -8131,23 +8640,24 @@ const CONFIG = {
     const hhIdStr = visit.hhId || hh.hhId || "Ward-4";
     const personPart = ageStatus ? `${firstName} (${ageStatus})` : firstName;
 
+    const workerProf = getActiveWorkerProfile();
     const slipLines =
       useLang === "en"
         ? [
             "KathaBarta Referral Alert",
-            `Date: ${dateStr} · Ward 4, ${sahiStr}`,
+            `Date: ${dateStr} · ${workerProf.ward_en}, ${sahiStr}`,
             `HH-ID: ${hhIdStr} · ${personPart}`,
             `Alert: ${alertText}`,
             "Action: Urgent ANM / PHC referral needed",
-            "From: Sunita Mohanty (ASHA)"
+            `From: ${workerProf.name_en} (${workerProf.worker_id})`
           ]
         : [
             "କଥାବାର୍ତ୍ତା ରେଫରାଲ୍ ସୂଚନା",
-            `ତାରିଖ: ${toOdiaDigits(dateStr)} · ୱାର୍ଡ ୪, ${sahiStr}`,
+            `ତାରିଖ: ${toOdiaDigits(dateStr)} · ${workerProf.ward_or}, ${sahiStr}`,
             `ଘର ID: ${hhIdStr} · ${personPart}`,
             `ସତର୍କତା: ${alertText}`,
             "ପଦକ୍ଷେପ: ତୁରନ୍ତ ANM / PHC ରେଫର୍ କରନ୍ତୁ",
-            "ପ୍ରେରକ: ସୁନୀତା ମହାନ୍ତି (ASHA)"
+            `ପ୍ରେରକ: ${workerProf.name_or} (${workerProf.worker_id})`
           ];
 
     // Mandatory DPDP PII strip line-by-line (preserves newlines & Odia digits while redacting any 10-12 digit phone/Aadhaar)
@@ -8279,35 +8789,199 @@ const CONFIG = {
     `;
   }
 
+  function setVoiceStage(stage) {
+    state.voiceStage = stage || null;
+    const bar = el("voice-stage-bar");
+    const txt = el("voice-stage-text");
+    if (!bar || !txt) return;
+    if (!stage || stage === "idle") {
+      bar.classList.add("hidden");
+      txt.textContent = "";
+      return;
+    }
+    const isEn = state.lang === "en";
+    const labels = {
+      listening: isEn ? "Listening to your visit…" : "କଥା ଶୁଣୁଛି…",
+      organizing: isEn ? "Organizing visit details…" : "ତଥ୍ୟ ସଜାଉଛି…",
+      saving: isEn ? "Saving…" : "ସେଭ୍ ହେଉଛି…"
+    };
+    txt.setAttribute("lang", isEn ? "en" : "or");
+    txt.textContent = labels[stage] || labels.organizing;
+    bar.classList.remove("hidden");
+  }
+
+  function cleanupInlineOfflineAudio() {
+    if (inlineOfflineAudio.simTimerId) {
+      clearTimeout(inlineOfflineAudio.simTimerId);
+      inlineOfflineAudio.simTimerId = null;
+    }
+    const audioEl = el("offline-inline-audio-el");
+    if (audioEl) {
+      try {
+        audioEl.pause();
+        audioEl.removeAttribute("src");
+        audioEl.load();
+      } catch (_e) {}
+    }
+    if (inlineOfflineAudio.url) {
+      try {
+        URL.revokeObjectURL(inlineOfflineAudio.url);
+      } catch (_e) {}
+      inlineOfflineAudio.url = null;
+    }
+    inlineOfflineAudio.isPlaying = false;
+    inlineOfflineAudio.queueId = null;
+  }
+
+  function renderOfflineSavedInline() {
+    const box = el("offline-saved-inline");
+    if (!box) return;
+    const item = state.lastOfflineSavedId
+      ? state.pendingQueue.find(
+          (q) => q.id === state.lastOfflineSavedId && isOfflinePendingStatus(q.status)
+        )
+      : null;
+    if (!item) {
+      box.classList.add("hidden");
+      return;
+    }
+    const isEn = state.lang === "en";
+    setText(
+      "offline-inline-title",
+      isEn ? "Saved on phone (offline)" : "ଫୋନ୍‌ରେ ଅଡିଓ ସେଭ୍ ହେଲା"
+    );
+    const taggedHh = item.anchoredHouseholdId
+      ? state.households.find((h) => h.hhId === item.anchoredHouseholdId)
+      : null;
+    setText(
+      "offline-inline-sub",
+      taggedHh
+        ? isEn
+          ? `Tagged: ${tName(taggedHh.namePair || taggedHh.headName, "en")} · Will organize when online`
+          : `ଟ୍ୟାଗ୍ ହେଲା: ${tName(taggedHh.namePair || taggedHh.headOdia, "or")} · ନେଟୱର୍କ ମିଳିଲେ ଯାଞ୍ଚ ହେବ`
+        : isEn
+        ? "Will organize automatically when network returns."
+        : "ନେଟୱର୍କ ମିଳିଲେ ଆପେ ଯାଞ୍ଚ ପାଇଁ ପ୍ରସ୍ତୁତ ହେବ।"
+    );
+    setText(
+      "offline-inline-audio-label",
+      inlineOfflineAudio.isPlaying
+        ? isEn
+          ? "Pause"
+          : "ବନ୍ଦ କରନ୍ତୁ"
+        : isEn
+        ? "Play My Voice"
+        : "ନିଜ ସ୍ୱର ଶୁଣନ୍ତୁ"
+    );
+    setText(
+      "offline-inline-audio-time",
+      formatClockSec(item.durationSec || 1)
+    );
+    const tagBtn = el("offline-inline-tag-btn");
+    if (tagBtn) {
+      tagBtn.classList.toggle("hidden", state.households.length === 0);
+    }
+    setText(
+      "offline-inline-tag-label",
+      taggedHh
+        ? isEn
+          ? "Change house tag"
+          : "ଘର ଟ୍ୟାଗ୍ ବଦଳାନ୍ତୁ"
+        : isEn
+        ? "Tag house now (optional)"
+        : "ଘର ଟ୍ୟାଗ୍ କରନ୍ତୁ (ଇଚ୍ଛାଧୀନ)"
+    );
+    box.classList.remove("hidden");
+  }
+
+  function toggleInlineOfflineAudio() {
+    const item = state.lastOfflineSavedId
+      ? state.pendingQueue.find(
+          (q) => q.id === state.lastOfflineSavedId && isOfflinePendingStatus(q.status)
+        )
+      : null;
+    if (!item) return;
+
+    if (inlineOfflineAudio.isPlaying) {
+      cleanupInlineOfflineAudio();
+      renderOfflineSavedInline();
+      return;
+    }
+
+    const audioEl = el("offline-inline-audio-el");
+    const canPlayReal =
+      !item.isSimulatedAudio &&
+      item.audioBlob &&
+      item.audioBlob.size > 0 &&
+      audioEl;
+
+    if (canPlayReal) {
+      cleanupInlineOfflineAudio();
+      const objUrl = URL.createObjectURL(item.audioBlob);
+      inlineOfflineAudio.url = objUrl;
+      inlineOfflineAudio.queueId = item.id;
+      inlineOfflineAudio.isPlaying = true;
+      audioEl.src = objUrl;
+      audioEl.onended = () => {
+        inlineOfflineAudio.isPlaying = false;
+        renderOfflineSavedInline();
+      };
+      audioEl.onerror = () => {
+        inlineOfflineAudio.isPlaying = false;
+        renderOfflineSavedInline();
+      };
+      renderOfflineSavedInline();
+      audioEl.play().catch(() => {
+        inlineOfflineAudio.isPlaying = false;
+        renderOfflineSavedInline();
+      });
+      return;
+    }
+
+    inlineOfflineAudio.queueId = item.id;
+    inlineOfflineAudio.isPlaying = true;
+    renderOfflineSavedInline();
+    if (item.rawTranscript) {
+      speakText(item.rawTranscript, "or-IN");
+    }
+    inlineOfflineAudio.simTimerId = setTimeout(() => {
+      inlineOfflineAudio.isPlaying = false;
+      inlineOfflineAudio.simTimerId = null;
+      renderOfflineSavedInline();
+    }, Math.min(6000, Math.max(1500, (item.durationSec || 2) * 1000)));
+  }
+
   function renderRecordTab() {
     const isEn = state.lang === "en";
 
     // Module B1: Active Pre-Anchored House Context Pill
     renderActiveHouseContextPill();
 
-    // Module B2: Offline Household Anchor & Doorstep Snapshot Card
+    // v3.6 Honest Offline Saved Inline Card
+    renderOfflineSavedInline();
+
+    // Module B2: Offline Household Anchor & Doorstep Snapshot Card (only when user taps Tag house now)
     renderOfflineAnchorCard();
 
     // Module A1: Pending Review Queue Tray
     renderPendingReviewTray();
 
-    // Queue status banner (only shown when offline with queued clips and anchor card is closed)
-    const queuedItems = state.pendingQueue.filter(
-      (q) => q.status === "queued_offline"
-    );
+    // Queue status banner (single-source-of-truth count; never duplicates inline card)
+    const qSummary = getPendingQueueSummary();
     const banner = el("queue-banner");
     const bannerText = el("queue-banner-text");
     const reviewBtn = el("queue-review-btn");
 
     if (
-      (state.simOffline || !navigator.onLine) &&
-      queuedItems.length > 0 &&
-      !state.activeOfflineAnchorId
+      qSummary.isOfflineNow &&
+      qSummary.offlineCount > 0 &&
+      !state.activeOfflineAnchorId &&
+      !state.lastOfflineSavedId
     ) {
       banner.classList.remove("hidden");
       bannerText.textContent = isEn
-        ? `Saved offline · Will review when network returns (${queuedItems.length} queued)`
-        : `ଅଫଲାଇନ୍ରେ ସେଭ୍ ହେଲା · ନେଟୱାର୍କ ଆସିଲେ ଯାଞ୍ଚ ହେବ (${toOdiaDigits(queuedItems.length)} ବାକି)`;
+        ? `Saved offline · Will review when network returns (${qSummary.offlineCount} saved)`
+        : `ଅଫଲାଇନ୍ରେ ସେଭ୍ ହେଲା · ନେଟୱାର୍କ ଆସିଲେ ଯାଞ୍ଚ ହେବ (${toOdiaDigits(qSummary.offlineCount)} ବାକି)`;
       reviewBtn.classList.add("hidden");
     } else {
       banner.classList.add("hidden");
@@ -8326,7 +9000,7 @@ const CONFIG = {
       if (prevVal) selectEl.value = prevVal;
     }
 
-    // Disambiguation Card
+    // Disambiguation Card (top 3-4 ranked matches + live search across all households + Pick from Map)
     const disambigCard = el("disambig-card");
     if (state.pendingDisambig) {
       disambigCard.classList.remove("hidden");
@@ -8338,28 +9012,55 @@ const CONFIG = {
         : state.pendingDisambig.promptEn;
       el("disambig-note").textContent = state.pendingDisambig.locationNote || "";
 
-      const optsWrap = el("disambig-options");
-      optsWrap.innerHTML = state.pendingDisambig.candidates
-        .map((hh) => {
-          const membersLine = (hh.members || [])
-            .map((m) => tName(m.namePair || (isEn ? m.name : m.odia || m.shortName), state.lang))
-            .join(", ");
-          const sahiPrimary = tName(hh.sahiPair || (isEn ? hh.sahi : hh.sahiOdia), state.lang);
-          const headPrimary = tName(hh.namePair || (isEn ? hh.headName : hh.headOdia), state.lang);
-          return `
-            <button type="button" class="disambig-chip-btn" data-hh-id="${escapeHtml(hh.hhId)}">
-              <span class="disambig-chip-title" lang="${isEn ? "en" : "or"}">${escapeHtml(sahiPrimary)}${isEn ? "" : ` (${escapeHtml(hh.sahi)})`}</span>
-              <span class="disambig-chip-sub">${escapeHtml(hh.hhId)} · ${escapeHtml(headPrimary)} (${escapeHtml(membersLine)})</span>
-            </button>
-          `;
-        })
-        .join("");
+      const searchInput = el("disambig-search-input");
+      if (searchInput && searchInput.value !== (state.disambigSearchQuery || "")) {
+        searchInput.value = state.disambigSearchQuery || "";
+      }
 
-      optsWrap.querySelectorAll(".disambig-chip-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          resolveDisambiguation(btn.getAttribute("data-hh-id"));
+      const q = fromOdiaDigits(state.disambigSearchQuery || "").trim().toLowerCase();
+      let listToRender = (state.pendingDisambig.candidates || []).slice(0, 4);
+      if (q) {
+        listToRender = state.households.filter((hh) => {
+          const hay = [
+            hh.hhId,
+            hh.headName,
+            hh.headOdia,
+            hh.sahi,
+            hh.sahiOdia,
+            ...(hh.members || []).map((m) => `${m.name} ${m.odia || ""}`)
+          ].join(" ");
+          return hay.toLowerCase().includes(q) || phoneticMatch(q, hay);
         });
-      });
+      }
+
+      const optsWrap = el("disambig-options");
+      if (listToRender.length === 0) {
+        optsWrap.innerHTML = `<div class="empty-state-quiet" lang="${isEn ? "en" : "or"}">${escapeHtml(
+          isEn ? "No matching household found." : "କୌଣସି ଘର ମିଳିଲା ନାହିଁ।"
+        )}</div>`;
+      } else {
+        optsWrap.innerHTML = listToRender
+          .map((hh) => {
+            const membersLine = (hh.members || [])
+              .map((m) => tName(m.namePair || (isEn ? m.name : m.odia || m.shortName), state.lang))
+              .join(", ");
+            const sahiPrimary = tName(hh.sahiPair || (isEn ? hh.sahi : hh.sahiOdia), state.lang);
+            const headPrimary = tName(hh.namePair || (isEn ? hh.headName : hh.headOdia), state.lang);
+            return `
+              <button type="button" class="disambig-chip-btn" data-hh-id="${escapeHtml(hh.hhId)}">
+                <span class="disambig-chip-title" lang="${isEn ? "en" : "or"}">${escapeHtml(sahiPrimary)}${isEn ? "" : ` (${escapeHtml(hh.sahi)})`}</span>
+                <span class="disambig-chip-sub">${escapeHtml(hh.hhId)} · ${escapeHtml(headPrimary)} (${escapeHtml(membersLine)})</span>
+              </button>
+            `;
+          })
+          .join("");
+
+        optsWrap.querySelectorAll(".disambig-chip-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            resolveDisambiguation(btn.getAttribute("data-hh-id"));
+          });
+        });
+      }
     } else {
       disambigCard.classList.add("hidden");
     }
@@ -8399,25 +9100,32 @@ const CONFIG = {
   function renderPriorityVisits() {
     const isEn = state.lang === "en";
     const listEl = el("priority-visits-list");
+    const prioritySection = listEl ? listEl.closest("section") : null;
     const listenBtn = el("listen-priority-btn");
     const priorities = getPriorityHouseholds();
     const useStagger = Boolean(state.demoStaggerNextRender);
     state.demoStaggerNextRender = false;
+
+    const hideWhenLiveEmpty =
+      !state.demoSessionActive && state.households.length === 0;
+    if (prioritySection) {
+      prioritySection.classList.toggle("hidden", hideWhenLiveEmpty);
+    }
 
     if (listenBtn) {
       listenBtn.classList.toggle("hidden", priorities.length === 0);
     }
 
     if (priorities.length === 0) {
-      listEl.innerHTML = `<div class="empty-state-quiet" lang="${isEn ? "en" : "or"}">${escapeHtml(
+      listEl.innerHTML = `<div class="live-empty-card"><p class="live-empty-card-text" lang="${isEn ? "en" : "or"}">${escapeHtml(
         state.households.length === 0
           ? isEn
-            ? "No households recorded yet — priority follow-ups will appear here."
-            : "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଘର ରେକର୍ଡ ହୋଇନାହିଁ — ଜରୁରୀ ଭେଟ ଏଠାରେ ଦେଖାଯିବ।"
+            ? LIVE_EMPTY_STATE_COPY.en
+            : LIVE_EMPTY_STATE_COPY.or
           : isEn
           ? "All recorded households are up to date."
           : "ସମସ୍ତ ରେକର୍ଡ ହୋଇଥିବା ଘର ଅଦ୍ୟତନ ଅଛି।"
-      )}</div>`;
+      )}</p></div>`;
       return;
     }
 
@@ -8466,7 +9174,7 @@ const CONFIG = {
 
     listEl.querySelectorAll(".priority-row-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        openHouseholdCard(btn.getAttribute("data-priority-hh"), "history");
+        openHouseholdCard(btn.getAttribute("data-priority-hh"), "history", "ward_list");
       });
     });
 
@@ -8481,6 +9189,9 @@ const CONFIG = {
   function speakPriorityMorningBrief() {
     const isEn = state.lang === "en";
     const priorities = getPriorityHouseholds();
+    const prof = getActiveWorkerProfile();
+    const firstNameEn = String(prof.name_en || "Arya").split(/\s+/)[0];
+    const firstNameOr = String(prof.name_or || "ଆର୍ଯ୍ୟ").split(/\s+/)[0];
     if (isEn) {
       const lines = priorities.map((hh, idx) => {
         const label = hh.recheckPinnedAt
@@ -8489,7 +9200,7 @@ const CONFIG = {
         return `${idx + 1}. ${label}`;
       });
       speakText(
-        `Sunita didi, today's priority visits: ${lines.join(". ")}.`,
+        `${firstNameEn} didi, today's priority visits: ${lines.join(". ")}.`,
         "en-IN",
         "priority-voice-note"
       );
@@ -8501,7 +9212,7 @@ const CONFIG = {
         : hh.priorityOdia || hh.headOdia;
       return `${toOdiaDigits(idx + 1)}. ${label}`;
     });
-    const brief = `ସୁନୀତା ଦିଦି, ଆଜିର ଜରୁରୀ ଭେଟ: ${lines.join("। ")}।`;
+    const brief = `${firstNameOr} ଦିଦି, ଆଜିର ଜରୁରୀ ଭେଟ: ${lines.join("। ")}।`;
     speakText(brief, "or-IN", "priority-voice-note");
   }
 
@@ -8647,22 +9358,23 @@ const CONFIG = {
   }
 
   async function startLiveRecording() {
-    const isEn = state.lang === "en";
     const isOfflineNow = state.simOffline || !navigator.onLine;
     const SpeechRec =
       window.SpeechRecognition || window.webkitSpeechRecognition || null;
-
-    // If online, no WORKER_URL, and browser doesn't support SpeechRecognition,
-    // open Dual Fallback card cleanly with structured reason key.
-    if (!isOfflineNow && !CONFIG.WORKER_URL && !SpeechRec) {
-      openFallbackCard("text", "unsupported");
-      return;
-    }
 
     // Request microphone and start 24 kbps Opus MediaRecorder FIRST (works 100% offline)
     let stream = null;
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        const isInsecureHttp =
+          typeof window !== "undefined" &&
+          window.location &&
+          window.location.protocol === "http:" &&
+          !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+        openFallbackCard("text", isInsecureHttp ? "https_required" : "unsupported");
+        return;
+      }
+      if (!isOfflineNow && !CONFIG.WORKER_URL && !SpeechRec) {
         openFallbackCard("text", "unsupported");
         return;
       }
@@ -8680,6 +9392,9 @@ const CONFIG = {
     }
 
     state.pendingDisambig = null;
+    state.disambigSearchQuery = "";
+    state.lastOfflineSavedId = null;
+    cleanupInlineOfflineAudio();
     state.isRecording = true;
     state.activeMediaStream = stream;
     state.activeMediaChunks = [];
@@ -8687,9 +9402,15 @@ const CONFIG = {
     state.activeAudioMimeType = "";
     el("fallback-card").classList.add("hidden");
 
+    // Start fast GPS sampling right when mic opens (resolves early <= 30m)
+    if (!state.simMidway) {
+      startRecordingGpsWatch();
+    }
+
     playCue("start");
     await acquireWakeLock();
     setRecordingUI(true);
+    setVoiceStage(isOfflineNow ? null : "listening");
     startKonarkCountdown(true);
 
     try {
@@ -8771,7 +9492,6 @@ const CONFIG = {
           }
           return;
         }
-        // Isolated error handling: never crash MediaRecorder
       };
 
       rec.start();
@@ -8783,115 +9503,129 @@ const CONFIG = {
 
   async function stopLiveRecording() {
     if (!state.isRecording) return;
-    const isEn = state.lang === "en";
-    state.isRecording = false;
-    stopKonarkCountdown();
-
-    if (state.activeRecognition) {
-      try {
-        state.activeRecognition.stop();
-      } catch (_e) {}
-      state.activeRecognition = null;
-    }
-
     let recordedBlob = null;
-    if (state.activeMediaRecorder && state.activeMediaRecorder.state !== "inactive") {
-      recordedBlob = await new Promise((resolve) => {
-        const mr = state.activeMediaRecorder;
-        const mime = mr.mimeType || state.activeAudioMimeType || "audio/webm";
-        mr.onstop = () => {
-          const b = new Blob(state.activeMediaChunks, { type: mime });
-          resolve(b);
-        };
+    let capturedDurationSec = 1;
+    let isOfflineNow = state.simOffline || !navigator.onLine;
+    let queueId = null;
+    let locHint = null;
+    let finalBlob = null;
+    let transcript = "";
+
+    try {
+      stopKonarkCountdown();
+      setVoiceStage("saving");
+
+      if (state.activeRecognition) {
         try {
-          mr.stop();
-        } catch (_e) {
-          resolve(new Blob(state.activeMediaChunks, { type: mime }));
-        }
+          state.activeRecognition.stop();
+        } catch (_e) {}
+        state.activeRecognition = null;
+      }
+
+      if (state.activeMediaRecorder && state.activeMediaRecorder.state !== "inactive") {
+        recordedBlob = await new Promise((resolve) => {
+          const mr = state.activeMediaRecorder;
+          const mime = mr.mimeType || state.activeAudioMimeType || "audio/webm";
+          mr.onstop = () => {
+            resolve(new Blob(state.activeMediaChunks, { type: mime }));
+          };
+          try {
+            mr.stop();
+          } catch (_e) {
+            resolve(new Blob(state.activeMediaChunks, { type: mime }));
+          }
+        });
+      }
+      state.activeMediaRecorder = null;
+
+      if (state.activeMediaStream) {
+        state.activeMediaStream.getTracks().forEach((t) => t.stop());
+        state.activeMediaStream = null;
+      }
+
+      capturedDurationSec = Math.max(
+        1,
+        MAX_RECORD_SECONDS - state.recordSecondsLeft
+      );
+      playCue("stop");
+      await releaseWakeLock();
+
+      const hasRealAudio = Boolean(recordedBlob && recordedBlob.size > 0);
+      finalBlob = hasRealAudio
+        ? recordedBlob
+        : createDemoAudioBlob(state.liveRecognizedText || "");
+      const detectedMime =
+        finalBlob.type || state.activeAudioMimeType || "audio/webm;codecs=opus";
+      isOfflineNow = state.simOffline || !navigator.onLine;
+
+      locHint = state.simMidway
+        ? getSimulatedLocationHint(true)
+        : await stopAndResolveGpsHint(1200);
+
+      transcript = isOfflineNow ? "" : state.liveRecognizedText.trim();
+      const pqRecord = createPendingQueueRecord({
+        status: isOfflineNow ? "offline_audio" : "pending_review",
+        captureType: "audio",
+        mimeType: detectedMime,
+        durationSec: capturedDurationSec,
+        audioBlob: finalBlob,
+        photoBlob: null,
+        isSimulatedAudio: !hasRealAudio,
+        rawTranscript: transcript
       });
+      queueId = pqRecord.id;
+      await savePendingCapture(pqRecord);
+    } finally {
+      clearRecordingGpsWatch();
+      state.isRecording = false;
+      setRecordingUI(false);
     }
-    state.activeMediaRecorder = null;
-
-    if (state.activeMediaStream) {
-      state.activeMediaStream.getTracks().forEach((t) => t.stop());
-      state.activeMediaStream = null;
-    }
-
-    const capturedDurationSec = Math.max(
-      1,
-      MAX_RECORD_SECONDS - state.recordSecondsLeft
-    );
-    playCue("stop");
-    await releaseWakeLock();
-    setRecordingUI(false);
-
-    const hasRealAudio = Boolean(recordedBlob && recordedBlob.size > 0);
-    const finalBlob = hasRealAudio
-      ? recordedBlob
-      : createDemoAudioBlob(state.liveRecognizedText || "");
-    const detectedMime =
-      finalBlob.type || state.activeAudioMimeType || "audio/webm;codecs=opus";
-    const isOfflineNow = state.simOffline || !navigator.onLine;
-    const locHint = state.simMidway
-      ? getSimulatedLocationHint(true)
-      : await getLocationHint();
-
-    const transcript = state.liveRecognizedText.trim();
-    const pqRecord = createPendingQueueRecord({
-      status: isOfflineNow ? "queued_offline" : "pending_review",
-      captureType: "audio",
-      mimeType: detectedMime,
-      durationSec: capturedDurationSec,
-      audioBlob: finalBlob,
-      photoBlob: null,
-      isSimulatedAudio: !hasRealAudio,
-      rawTranscript: transcript
-    });
-    const queueId = pqRecord.id;
-
-    await dbPut("pendingQueue", pqRecord);
-    await refreshDataFromDB();
-    renderHeaderAndDrawer();
 
     if (isOfflineNow) {
-      state.activeOfflineAnchorId = queueId;
+      setVoiceStage(null);
+      state.pendingDisambig = null;
+      state.activeOfflineAnchorId = null;
+      state.lastOfflineSavedId = queueId;
       state.offlineAnchorSearch = "";
       state.activeHouseContext = null;
       setHeardBoxState("offline_saved", {
-        textOr: "ଅଫ୍‌ଲାଇନ୍ ସେଭ୍ ହେଲା · ତଳେ ଘର ବାଛନ୍ତୁ",
-        textEn: "Saved offline · Tag household below"
+        textOr: "ଫୋନ୍‌ରେ ଅଡିଓ ସେଭ୍ ହେଲା · ନେଟୱର୍କ ମିଳିଲେ ଆପେ ଯାଞ୍ଚ ହେବ",
+        textEn: "Audio saved offline · Will organize when online"
       });
       renderRecordTab();
-      const anchorEl = el("offline-anchor-card");
-      if (anchorEl && anchorEl.scrollIntoView) {
-        anchorEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
       return;
     }
 
+    // Online 2-stage flow: Listening -> display transcript -> Organizing visit details…
     if (CONFIG.WORKER_URL) {
-      setHeardBoxState("listening", {
-        textOr: "ଅପେକ୍ଷା କରନ୍ତୁ…",
-        textEn: "Please wait…"
-      });
+      setVoiceStage("organizing");
       try {
         const res = await extractFromCapture(finalBlob, "audio", {
           lang: state.lang === "en" ? "en-IN" : "or-IN",
           locationHint: locHint
         });
         if (res && res.transcript) {
+          setHeardBoxState("transcript", { raw: res.transcript });
           await processTranscriptToReview(res.transcript, queueId, locHint);
+          setVoiceStage(null);
           return;
         }
       } catch (_e) {}
     }
 
     if (!transcript) {
+      setVoiceStage(null);
       openFallbackCard("text", "no_speech");
       return;
     }
 
-    await processTranscriptToReview(transcript, queueId, locHint);
+    setVoiceStage("organizing");
+    setHeardBoxState("transcript", { raw: transcript });
+    try {
+      await processTranscriptToReview(transcript, queueId, locHint);
+    } finally {
+      setVoiceStage(null);
+    }
   }
 
   // =========================================================================
@@ -8911,12 +9645,14 @@ const CONFIG = {
     }
     el("fallback-card").classList.add("hidden");
 
-    // Omit Sahi on V1 when Midway GPS toggle is ON
     const resolvedKey =
       sampleKey === "v1" && state.simMidway ? "v1Midway" : sampleKey;
     const sample = DEMO_SAMPLES[resolvedKey] || DEMO_SAMPLES.v1;
 
     state.pendingDisambig = null;
+    state.disambigSearchQuery = "";
+    state.lastOfflineSavedId = null;
+    cleanupInlineOfflineAudio();
     state.isRecording = true;
     state.recordingSampleKey = resolvedKey;
     const audioBlob = createDemoAudioBlob(sample.text);
@@ -8925,10 +9661,11 @@ const CONFIG = {
     playCue("start");
     await acquireWakeLock();
     setRecordingUI(true, "");
+    const isOfflineNow = state.simOffline || !navigator.onLine;
+    setVoiceStage(isOfflineNow ? null : "listening");
     startKonarkCountdown(false);
 
     const locationHint = getSimulatedLocationHint(state.simMidway);
-    const isOfflineNow = state.simOffline || !navigator.onLine;
     const estDurationSec = Math.max(
       3,
       Math.min(
@@ -8937,7 +9674,7 @@ const CONFIG = {
       )
     );
     const pqRecord = createPendingQueueRecord({
-      status: isOfflineNow ? "queued_offline" : "pending_review",
+      status: isOfflineNow ? "offline_audio" : "pending_review",
       captureType: "audio",
       mimeType: audioBlob.type || "audio/wav",
       durationSec: estDurationSec,
@@ -8948,18 +9685,15 @@ const CONFIG = {
     });
     const queueId = pqRecord.id;
 
-    await dbPut("pendingQueue", pqRecord);
-    await refreshDataFromDB();
-    renderHeaderAndDrawer();
-
     let transcript = "";
     try {
+      await savePendingCapture(pqRecord);
       if (isOfflineNow) {
         setHeardBoxState("offline_saved", {
-          textOr: "ଅଫ୍‌ଲାଇନ୍ ସେଭ୍ ହେଲା · ତଳେ ଘର ବାଛନ୍ତୁ",
-          textEn: "Saved offline · Tag household below"
+          textOr: "ଫୋନ୍‌ରେ ଅଡିଓ ସେଭ୍ ହେଲା · ନେଟୱର୍କ ମିଳିଲେ ଆପେ ଯାଞ୍ଚ ହେବ",
+          textEn: "Audio saved offline · Will organize when online"
         });
-        await new Promise((r) => setTimeout(r, 550));
+        await new Promise((r) => setTimeout(r, 420));
       } else {
         const result = await extractFromCapture(audioBlob, "audio", {
           lang: sample.lang,
@@ -8977,6 +9711,8 @@ const CONFIG = {
             textEn: sample.transcriptEn
           });
         }
+        setVoiceStage("organizing");
+        await new Promise((r) => setTimeout(r, 220));
       }
     } finally {
       state.isRecording = false;
@@ -8989,19 +9725,22 @@ const CONFIG = {
     }
 
     if (isOfflineNow) {
-      state.activeOfflineAnchorId = queueId;
+      setVoiceStage(null);
+      state.pendingDisambig = null;
+      state.activeOfflineAnchorId = null;
+      state.lastOfflineSavedId = queueId;
       state.offlineAnchorSearch = "";
       state.activeHouseContext = null;
       renderHeaderAndDrawer();
       renderRecordTab();
-      const anchorEl = el("offline-anchor-card");
-      if (anchorEl && anchorEl.scrollIntoView) {
-        anchorEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
       return;
     }
 
-    await processTranscriptToReview(transcript, queueId, locationHint);
+    try {
+      await processTranscriptToReview(transcript, queueId, locationHint);
+    } finally {
+      setVoiceStage(null);
+    }
   }
 
   async function processTranscriptToReview(
@@ -9263,7 +10002,11 @@ const CONFIG = {
       rawTranscript
     };
     state.lastUndoRecord = null;
-    openHouseholdCard(hh.hhId, "confirm");
+    openHouseholdCard(
+      hh.hhId,
+      "confirm",
+      fromOfflineQueue ? "pending_review" : "ward_list"
+    );
     const spokenSummary = buildSpokenVerificationSummary(
       hh,
       parsed.changes,
@@ -9317,11 +10060,13 @@ const CONFIG = {
     const listEl = el("household-list");
 
     const hhCount = state.households.length;
+    const activeProf = getActiveWorkerProfile();
+    const wardDisplay = isEn ? activeProf.ward_en : activeProf.ward_or;
     setText(
       "ward-list-sub",
       isEn
-        ? `Ward 4, Khordha · ${hhCount} ${hhCount === 1 ? "household" : "households"} stored on this phone`
-        : `ୱାର୍ଡ ୪, ଖୋର୍ଦ୍ଧା · ${toOdiaDigits(hhCount)}ଟି ଘର ଏହି ଫୋନ୍ରେ ଅଛି`
+        ? `${wardDisplay} · ${hhCount} ${hhCount === 1 ? "household" : "households"} stored on this phone`
+        : `${wardDisplay} · ${toOdiaDigits(hhCount)}ଟି ଘର ଏହି ଫୋନ୍ରେ ଅଛି`
     );
 
     const evalRes = getSpatialEvaluation();
@@ -9340,11 +10085,9 @@ const CONFIG = {
     });
 
     if (hhCount === 0) {
-      listEl.innerHTML = `<div class="empty-state-quiet" lang="${isEn ? "en" : "or"}">${escapeHtml(
-        isEn
-          ? "No households recorded yet. Speak your first doorstep visit from the Record tab."
-          : "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଘର ରେକର୍ଡ ହୋଇନାହିଁ। ରେକର୍ଡ ଟ୍ୟାବ୍ରୁ ପ୍ରଥମ ଭେଟ କୁହନ୍ତୁ।"
-      )}</div>`;
+      listEl.innerHTML = `<div class="live-empty-card"><p class="live-empty-card-text" lang="${isEn ? "en" : "or"}">${escapeHtml(
+        isEn ? LIVE_EMPTY_STATE_COPY.en : LIVE_EMPTY_STATE_COPY.or
+      )}</p></div>`;
       return;
     }
 
@@ -9405,12 +10148,75 @@ const CONFIG = {
 
     listEl.querySelectorAll(".register-row-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        openHouseholdCard(btn.getAttribute("data-hh-id"), "history");
+        openHouseholdCard(btn.getAttribute("data-hh-id"), "history", "ward_list");
       });
     });
   }
 
-  function openHouseholdCard(hhId, subtab) {
+  function getBackToOriginLabel(origin, lang) {
+    const isEn = lang === "en";
+    if (origin === "pending_review") {
+      return isEn
+        ? "← Return to pending review"
+        : "← ବାକି ଯାଞ୍ଚ ତାଲିକାକୁ ଫେରନ୍ତୁ";
+    }
+    if (origin === "ward_map") {
+      return isEn ? "← Go back to Manachitra" : "← ମାନଚିତ୍ରକୁ ଫେରନ୍ତୁ";
+    }
+    if (origin === "supervisor") {
+      return isEn
+        ? "← Back to Supervisor"
+        : "← ସୁପରଭାଇଜର ଡ୍ୟାସବୋର୍ଡକୁ ଫେରନ୍ତୁ";
+    }
+    return isEn ? "← Go back to ward list" : "← ୱାର୍ଡ ତାଲିକାକୁ ଫେରନ୍ତୁ";
+  }
+
+  function updateBackToOriginButton() {
+    const lbl = el("back-to-origin-label");
+    if (!lbl) return;
+    const isEn = state.lang === "en";
+    lbl.setAttribute("lang", isEn ? "en" : "or");
+    lbl.textContent = getBackToOriginLabel(state.navOrigin, state.lang);
+  }
+
+  function handleBackToOriginClick() {
+    const origin = state.navOrigin || "ward_list";
+    cleanupDraftAudio();
+    resetDiscardConfirm();
+    state.selectedHhId = null;
+
+    if (origin === "pending_review") {
+      state.activeDraft = null;
+      switchTab("record");
+      requestAnimationFrame(() => {
+        const tray = el("pending-review-tray");
+        if (tray && !tray.classList.contains("hidden") && tray.scrollIntoView) {
+          tray.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+      return;
+    }
+
+    if (origin === "ward_map") {
+      const targetTab = state.navOriginTab === "ward" ? "ward" : "record";
+      switchTab(targetTab);
+      requestAnimationFrame(() => {
+        openMapSheet();
+      });
+      return;
+    }
+
+    if (origin === "supervisor") {
+      switchRole("supervisor");
+      return;
+    }
+
+    renderWardTab();
+  }
+
+  function openHouseholdCard(hhId, subtab, origin) {
+    state.navOrigin = origin || (state.role === "supervisor" ? "supervisor" : "ward_list");
+    state.navOriginTab = state.activeTab || "record";
     state.selectedHhId = hhId;
     if (subtab) state.activeSubtab = subtab;
     if (state.role !== "asha") {
@@ -9421,6 +10227,7 @@ const CONFIG = {
     } else {
       renderWardTab();
     }
+    updateBackToOriginButton();
     try {
       window.scrollTo({ top: 0, behavior: "instant" });
     } catch (_e) {
@@ -9430,6 +10237,7 @@ const CONFIG = {
 
   function renderHouseholdCard() {
     const isEn = state.lang === "en";
+    updateBackToOriginButton();
     let hh = state.households.find((h) => h.hhId === state.selectedHhId);
     if (
       !hh &&
@@ -9945,10 +10753,10 @@ const CONFIG = {
     if (!ageLabel) return "";
     let s = String(ageLabel).trim();
     s = s
-      .replace(/(\d+)\s*y\b/gi, (_, n) => `${toOdiaDigits(n)} ବର୍ଷ`)
-      .replace(/(\d+)\s*m\b/gi, (_, n) => `${toOdiaDigits(n)} ମାସ`)
-      .replace(/(\d+)\s*d\b/gi, (_, n) => `${toOdiaDigits(n)} ଦିନ`)
-      .replace(/(\d+)\s*w\b/gi, (_, n) => `${toOdiaDigits(n)} ସପ୍ତାହ`);
+      .replace(/(\d+)\s*(?:years?|yrs?|y)\b/gi, (_, n) => `${toOdiaDigits(n)} ବର୍ଷ`)
+      .replace(/(\d+)\s*(?:months?|mos?|m)\b/gi, (_, n) => `${toOdiaDigits(n)} ମାସ`)
+      .replace(/(\d+)\s*(?:weeks?|wks?|w)\b/gi, (_, n) => `${toOdiaDigits(n)} ସପ୍ତାହ`)
+      .replace(/(\d+)\s*(?:days?|d)\b/gi, (_, n) => `${toOdiaDigits(n)} ଦିନ`);
     return toOdiaDigits(s);
   }
 
@@ -10651,7 +11459,57 @@ const CONFIG = {
     return state.visits.length > 0 ? [state.visits[0]] : [];
   }
 
+  const SHEETJS_CDN_URL =
+    "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+  let sheetJsLoadPromise = null;
+
+  function ensureXLSX() {
+    if (typeof window === "undefined") return Promise.resolve(null);
+    if (typeof window.XLSX !== "undefined" && window.XLSX) {
+      return Promise.resolve(window.XLSX);
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return Promise.resolve(null);
+    }
+    if (sheetJsLoadPromise) return sheetJsLoadPromise;
+    sheetJsLoadPromise = new Promise((resolve) => {
+      const existing = document.querySelector(
+        'script[data-kb-sheetjs="true"]'
+      );
+      if (existing) {
+        existing.addEventListener(
+          "load",
+          () => resolve(window.XLSX || null),
+          { once: true }
+        );
+        existing.addEventListener(
+          "error",
+          () => {
+            sheetJsLoadPromise = null;
+            resolve(null);
+          },
+          { once: true }
+        );
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = SHEETJS_CDN_URL;
+      script.async = true;
+      script.setAttribute("data-kb-sheetjs", "true");
+      script.onload = () => resolve(window.XLSX || null);
+      script.onerror = () => {
+        sheetJsLoadPromise = null;
+        resolve(null);
+      };
+      document.head.appendChild(script);
+    });
+    return sheetJsLoadPromise;
+  }
+
   function renderExportTab() {
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      ensureXLSX().catch(() => {});
+    }
     renderGuidedPortalHelper();
     renderWardExportControls();
   }
@@ -10668,6 +11526,7 @@ const CONFIG = {
     }
 
     const isEn = state.lang === "en";
+    const langAttr = isEn ? "en" : "or";
     const totalToday = todayVisits.length;
     const enteredCount = todayVisits.filter((v) => v.portalEntered).length;
     const pct = totalToday > 0 ? Math.round((enteredCount / totalToday) * 100) : 0;
@@ -10677,11 +11536,11 @@ const CONFIG = {
     const stripTxt = el("portal-strip-text");
     const stripBar = el("portal-strip-bar-fill");
     if (stripLbl) {
-      stripLbl.setAttribute("lang", isEn ? "en" : "or");
+      stripLbl.setAttribute("lang", langAttr);
       stripLbl.textContent = isEn ? "Portal Progress" : "ପୋର୍ଟାଲ୍ ପ୍ରଗତି";
     }
     if (stripTxt) {
-      stripTxt.setAttribute("lang", isEn ? "en" : "or");
+      stripTxt.setAttribute("lang", langAttr);
       stripTxt.textContent = isEn
         ? `${enteredCount}/${totalToday} · ${pct}%`
         : `${toOdiaDigits(enteredCount)}/${toOdiaDigits(totalToday)} · ${toOdiaDigits(pct)}%`;
@@ -10708,7 +11567,7 @@ const CONFIG = {
       sourceEl.textContent = isEn
         ? "No saved visits yet. Save a doorstep visit to copy into POSHAN Tracker / ANMOL."
         : "ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ଭେଟ ସେଭ୍ ହୋଇନାହିଁ। POSHAN Tracker / ANMOL ପାଇଁ ପ୍ରଥମେ ଏକ ଭେଟ ସେଭ୍ କରନ୍ତୁ।";
-      sourceEl.setAttribute("lang", isEn ? "en" : "or");
+      sourceEl.setAttribute("lang", langAttr);
       groupsEl.innerHTML = "";
       markBtn.classList.add("hidden");
       if (helperRefBar) helperRefBar.classList.add("hidden");
@@ -10721,7 +11580,8 @@ const CONFIG = {
     const memberObj = (hh.members || []).find(
       (m) =>
         m.name === currentVisit.memberName ||
-        m.shortName === currentVisit.memberName
+        m.shortName === currentVisit.memberName ||
+        m.fullName === currentVisit.memberName
     );
     const pregMember = (hh.members || []).find(
       (m) => m.pregnantMonths !== undefined
@@ -10730,11 +11590,38 @@ const CONFIG = {
       ? deriveLifecycleProfile(memberObj, hh, Date.now(), CONFIG)
       : null;
 
+    const headDisplayEn = hh.headName || currentVisit.hhId || "—";
+    const headDisplayOr = hh.headOdia || hh.headName || currentVisit.hhId || "—";
+    const sahiDisplayEn = hh.sahi || "—";
+    const sahiDisplayOr = hh.sahiOdia || hh.sahi || "—";
+    const memberDisplayEn =
+      (memberObj && (memberObj.fullName || memberObj.name)) ||
+      currentVisit.memberName ||
+      hh.headName ||
+      "—";
+    const memberDisplayOr =
+      (memberObj && (memberObj.fullOdia || memberObj.odia || memberObj.name)) ||
+      currentVisit.memberName ||
+      hh.headOdia ||
+      hh.headName ||
+      "—";
+    const bucketEn =
+      (lcProfile && lcProfile.poshanBucketEn) || "General Household";
+    const bucketOr =
+      (lcProfile && lcProfile.poshanBucketOr) || "ସାଧାରଣ ପରିବାର";
+
     const queuePos =
       todayVisits.length > 0
-        ? `Visit ${state.portalQueueIndex + 1} of ${todayVisits.length} today · `
-        : "Latest Ward 4 visit · ";
-    sourceEl.textContent = `${queuePos}${hh.hhId || currentVisit.hhId} · ${hh.headName || ""} · ${formatIsoDate(currentVisit)}`;
+        ? isEn
+          ? `Visit ${state.portalQueueIndex + 1} of ${todayVisits.length} today · `
+          : `ଆଜିର ଭେଟ ${toOdiaDigits(state.portalQueueIndex + 1)}/${toOdiaDigits(todayVisits.length)} · `
+        : isEn
+        ? "Latest Ward 4 visit · "
+        : "ଶେଷ ୱାର୍ଡ ୪ ଭେଟ · ";
+    sourceEl.setAttribute("lang", langAttr);
+    sourceEl.textContent = `${queuePos}${hh.hhId || currentVisit.hhId} · ${
+      isEn ? headDisplayEn : headDisplayOr
+    } · ${formatIsoDate(currentVisit)}`;
 
     // Module A2: Show Notify ANM / ANM Notified bar inside Helper when active visit is Red
     if (helperRefBar) {
@@ -10743,7 +11630,7 @@ const CONFIG = {
         helperRefBar.innerHTML = `
           <span class="status-tag status-red">
             ${iconSvg("flag")}
-            <span lang="${isEn ? "en" : "or"}">${escapeHtml(isEn ? currentVisit.flagLabel || "Urgent Referral" : currentVisit.odiaAlertTitle || "ଜରୁରୀ ରେଫରାଲ୍")}</span>
+            <span lang="${langAttr}">${escapeHtml(isEn ? currentVisit.flagLabel || "Urgent Referral" : currentVisit.odiaAlertTitle || "ଜରୁରୀ ରେଫରାଲ୍")}</span>
           </span>
           ${renderAnmActionControlHtml(currentVisit, state.lang)}
         `;
@@ -10758,121 +11645,180 @@ const CONFIG = {
       }
     }
 
+    const weightVal =
+      currentVisit.weightKg !== null && currentVisit.weightKg !== undefined
+        ? String(currentVisit.weightKg)
+        : null;
+    const muacVal =
+      currentVisit.muacCm !== null && currentVisit.muacCm !== undefined
+        ? String(currentVisit.muacCm)
+        : null;
+    const growthStatusDisplay = isEn
+      ? currentVisit.flagLabel || "Normal"
+      : currentVisit.flagSeverity === "red"
+      ? currentVisit.odiaAlertTitle || "ଜରୁରୀ ରେଫରାଲ୍"
+      : currentVisit.flagSeverity === "amber"
+      ? currentVisit.odiaAlertTitle || "ସତର୍କତା ଯାଞ୍ଚ"
+      : "ସାଧାରଣ";
+    const immValEn = currentVisit.immunisation || "None recorded";
+    const immValOr = currentVisit.immunisation || "କିଛି ରେକର୍ଡ ନାହିଁ";
+    const pregValEn = pregMember
+      ? `${pregMember.fullName || pregMember.name} (${pregMember.pregnantMonths} months)`
+      : "None";
+    const pregValOr = pregMember
+      ? `${pregMember.fullOdia || pregMember.odia || pregMember.name} (${toOdiaDigits(pregMember.pregnantMonths)} ମାସ)`
+      : "କେହି ନାହାନ୍ତି";
+    const ancValEn =
+      currentVisit.ancInfo ||
+      (pregMember && pregMember.ancStatus) ||
+      (memberObj && memberObj.statusNote) ||
+      "Nothing due";
+    const ancValOr =
+      currentVisit.ancInfo ||
+      (pregMember && pregMember.ancStatus) ||
+      (memberObj && memberObj.statusNote) ||
+      "କିଛି ବାକି ନାହିଁ";
+
     const portalGroups = [
       {
-        title: "1. Beneficiary Lookup",
+        titleEn: "1. Beneficiary Lookup",
+        titleOr: "୧. ହିତାଧିକାରୀ ଖୋଜନ୍ତୁ",
         fields: [
           {
-            label: "Household ID",
-            hintOdia: "ଘର ନମ୍ବର",
-            value: hh.hhId || currentVisit.hhId
+            labelEn: "Household ID",
+            labelOr: "ଘର ନମ୍ବର (HH-ID)",
+            value: hh.hhId || currentVisit.hhId,
+            copyValue: hh.hhId || currentVisit.hhId,
+            keepLatin: true
           },
           {
-            label: "Head of Household",
-            hintOdia: "ପରିବାର ମୁଖ୍ୟ",
-            value: hh.headName || "—"
+            labelEn: "Head of Household",
+            labelOr: "ପରିବାର ମୁଖ୍ୟ",
+            value: isEn ? headDisplayEn : headDisplayOr,
+            copyValue: isEn ? headDisplayEn : headDisplayOr
           },
           {
-            label: "Hamlet / Sahi",
-            hintOdia: "ସାହି",
-            value: hh.sahi || "—"
+            labelEn: "Hamlet / Sahi",
+            labelOr: "ସାହି",
+            value: isEn ? sahiDisplayEn : sahiDisplayOr,
+            copyValue: isEn ? sahiDisplayEn : sahiDisplayOr
           },
           {
-            label: "Beneficiary Name",
-            hintOdia: "ହିତାଧିକାରୀ ନାମ",
-            value: currentVisit.memberName || hh.headName || "—"
+            labelEn: "Beneficiary Name",
+            labelOr: "ହିତାଧିକାରୀ ନାମ",
+            value: isEn ? memberDisplayEn : memberDisplayOr,
+            copyValue: isEn ? memberDisplayEn : memberDisplayOr
           },
           {
-            label: "POSHAN Tracker Folder",
-            hintOdia: "ପୋଷଣ ଫୋଲ୍ଡର",
-            value: (lcProfile && lcProfile.poshanBucketEn) || "General Household"
+            labelEn: "POSHAN Tracker Folder",
+            labelOr: "ପୋଷଣ ଫୋଲ୍ଡର",
+            value: isEn ? bucketEn : bucketOr,
+            copyValue: bucketEn
           },
           {
-            label: "Visit Date",
-            hintOdia: "ଭେଟ ତାରିଖ",
-            value: formatIsoDate(currentVisit)
+            labelEn: "Visit Date",
+            labelOr: "ଭେଟ ତାରିଖ",
+            value: formatIsoDate(currentVisit),
+            copyValue: formatIsoDate(currentVisit),
+            keepLatin: true
           }
         ]
       },
       {
-        title: "2. Growth Monitoring",
+        titleEn: "2. Growth Monitoring",
+        titleOr: "୨. ଓଜନ ଓ ବୃଦ୍ଧି ଯାଞ୍ଚ",
         fields: [
           {
-            label: "Weight (kg)",
-            hintOdia: "ଓଜନ",
+            labelEn: "Weight (kg)",
+            labelOr: "ଓଜନ (କିଲୋ)",
             value:
-              currentVisit.weightKg !== null && currentVisit.weightKg !== undefined
-                ? String(currentVisit.weightKg)
-                : "Not measured"
+              weightVal !== null
+                ? isEn
+                  ? weightVal
+                  : toOdiaDigits(weightVal)
+                : isEn
+                ? "Not measured"
+                : "ମପାଯାଇନାହିଁ",
+            copyValue: weightVal !== null ? weightVal : ""
           },
           {
-            label: "MUAC (cm)",
-            hintOdia: "ବାହୁର ମାପ",
+            labelEn: "MUAC (cm)",
+            labelOr: "ବାହୁ ମାପ (ସେ.ମି.)",
             value:
-              currentVisit.muacCm !== null && currentVisit.muacCm !== undefined
-                ? String(currentVisit.muacCm)
-                : "Not measured"
+              muacVal !== null
+                ? isEn
+                  ? muacVal
+                  : toOdiaDigits(muacVal)
+                : isEn
+                ? "Not measured"
+                : "ମପାଯାଇନାହିଁ",
+            copyValue: muacVal !== null ? muacVal : ""
           },
           {
-            label: "Growth Status",
-            hintOdia: "ଅବସ୍ଥା",
-            value: currentVisit.flagLabel || "Normal"
+            labelEn: "Growth Status",
+            labelOr: "ଅବସ୍ଥା",
+            value: growthStatusDisplay,
+            copyValue: currentVisit.flagLabel || "Normal"
           }
         ]
       },
       {
-        title: "3. Maternal ANC / Immunization",
+        titleEn: "3. Maternal ANC / Immunization",
+        titleOr: "୩. ଗର୍ଭବତୀ ANC / ଟିକାକରଣ",
         fields: [
           {
-            label: "Immunization / Drops",
-            hintOdia: "ଟିକା / ବୁନ୍ଦା",
-            value: currentVisit.immunisation || "None recorded"
+            labelEn: "Immunization / Drops",
+            labelOr: "ଟିକା / ବୁନ୍ଦା",
+            value: isEn ? immValEn : immValOr,
+            copyValue: immValEn
           },
           {
-            label: "Pregnant Woman",
-            hintOdia: "ଗର୍ଭବତୀ ମହିଳା",
-            value: pregMember
-              ? `${pregMember.name} (${pregMember.pregnantMonths} months)`
-              : "None"
+            labelEn: "Pregnant Woman",
+            labelOr: "ଗର୍ଭବତୀ ମହିଳା",
+            value: isEn ? pregValEn : pregValOr,
+            copyValue: pregValEn
           },
           {
-            label: "ANC Status / Due",
-            hintOdia: "ANC ବିବରଣୀ",
-            value:
-              currentVisit.ancInfo ||
-              (pregMember && pregMember.ancStatus) ||
-              (memberObj && memberObj.statusNote) ||
-              "Nothing due"
+            labelEn: "ANC Status / Due",
+            labelOr: "ANC ବିବରଣୀ",
+            value: isEn ? ancValEn : ancValOr,
+            copyValue: ancValEn
           }
         ]
       }
     ];
 
+    const copyLabelDefault = isEn ? "Copy" : "କପି";
+    const copyLabelDone = isEn ? "Copied ✓" : "କପି ହେଲା ✓";
+
     groupsEl.innerHTML = portalGroups
       .map((grp) => {
+        const grpTitle = isEn ? grp.titleEn : grp.titleOr;
         const rowsHtml = grp.fields
-          .map(
-            (f) => `
+          .map((f) => {
+            const lbl = isEn ? f.labelEn : f.labelOr;
+            const copyVal = f.copyValue !== undefined ? f.copyValue : f.value;
+            return `
             <div class="portal-field-row">
               <div class="portal-field-info">
-                <span class="portal-field-label">${escapeHtml(f.label)}${isEn ? "" : ` · <span class="portal-field-hint" lang="or">${escapeHtml(f.hintOdia)}</span>`}</span>
-                <span class="portal-field-value">${escapeHtml(f.value)}</span>
+                <span class="portal-field-label" lang="${langAttr}">${escapeHtml(lbl)}</span>
+                <span class="portal-field-value" lang="${f.keepLatin ? "en" : langAttr}">${escapeHtml(f.value)}</span>
               </div>
               <button
                 type="button"
                 class="btn-copy"
-                data-copy-value="${escapeHtml(f.value)}"
-                aria-label="Copy ${escapeHtml(f.label)}"
+                data-copy-value="${escapeHtml(copyVal)}"
+                aria-label="${escapeHtml(isEn ? `Copy ${f.labelEn}` : `${f.labelOr} କପି କରନ୍ତୁ`)}"
               >
-                Copy
+                <span lang="${langAttr}">${escapeHtml(copyLabelDefault)}</span>
               </button>
             </div>
-          `
-          )
+          `;
+          })
           .join("");
         return `
           <div class="portal-group">
-            <h3 class="portal-group-title">${escapeHtml(grp.title)}</h3>
+            <h3 class="portal-group-title" lang="${langAttr}">${escapeHtml(grpTitle)}</h3>
             ${rowsHtml}
           </div>
         `;
@@ -10883,10 +11829,10 @@ const CONFIG = {
       btn.addEventListener("click", async () => {
         const val = btn.getAttribute("data-copy-value") || "";
         await copyTextWithFallback(val);
-        btn.textContent = "Copied ✓";
+        btn.innerHTML = `<span lang="${langAttr}">${escapeHtml(copyLabelDone)}</span>`;
         btn.classList.add("copied");
         setTimeout(() => {
-          btn.textContent = "Copy";
+          btn.innerHTML = `<span lang="${langAttr}">${escapeHtml(copyLabelDefault)}</span>`;
           btn.classList.remove("copied");
         }, 1800);
       });
@@ -10894,7 +11840,7 @@ const CONFIG = {
 
     const isEntered = Boolean(currentVisit.portalEntered);
     markBtn.classList.toggle("btn-entered-done", isEntered);
-    markLabel.setAttribute("lang", isEn ? "en" : "or");
+    markLabel.setAttribute("lang", langAttr);
     markLabel.textContent = isEn
       ? isEntered
         ? "Marked Entered in Portal ✓"
@@ -11012,6 +11958,48 @@ const CONFIG = {
   // MODULE N3: STATE-SCALABLE MAMATA DIWAS & SESSION DUE-LIST SHEET
   // =========================================================================
 
+  function formatRelationPrefix(member, hh, lang) {
+    const isEn = lang === "en";
+    const headEn = String((hh && hh.headName) || "").trim();
+    const headOr = String((hh && (hh.headOdia || hh.headName)) || "").trim();
+    const memEn = String((member && (member.fullName || member.name)) || "").trim();
+    const rel = String((member && member.relation) || "").toLowerCase();
+    const isChild = /son|daughter|child|twin|infant|baby/i.test(rel);
+    const isPregOrWife =
+      (member && typeof member.pregnantMonths === "number" && member.pregnantMonths > 0) ||
+      /wife|pregnant|spouse/i.test(rel);
+
+    if (isChild) {
+      const members = Array.isArray(hh && hh.members) ? hh.members : [];
+      const mother = members.find(
+        (m2) =>
+          m2 &&
+          m2 !== member &&
+          (/wife|mother|pregnant/i.test(String(m2.relation || "")) ||
+            typeof m2.pregnantMonths === "number")
+      );
+      if (mother) {
+        const momEn = String(mother.fullName || mother.name || headEn).trim();
+        const momOr = String(mother.fullOdia || mother.odia || mother.name || headOr).trim();
+        return isEn ? `M: ${momEn}` : `ମାଆ: ${momOr}`;
+      }
+      return isEn
+        ? `HoH: ${headEn || "—"}`
+        : `ମୁଖ୍ୟ: ${headOr || "—"}`;
+    }
+
+    if (isPregOrWife) {
+      if (headEn && memEn && headEn.toLowerCase() === memEn.toLowerCase()) {
+        return isEn ? `HoH: ${headEn}` : `ମୁଖ୍ୟ: ${headOr}`;
+      }
+      return isEn
+        ? `H: ${headEn || "—"}`
+        : `ସ୍ୱାମୀ: ${headOr || "—"}`;
+    }
+
+    return isEn ? `HoH: ${headEn || "—"}` : `ମୁଖ୍ୟ: ${headOr || "—"}`;
+  }
+
   function buildMamataDueRows(filterKey) {
     const activeFilter = filterKey || state.mamataFilter || "all";
     const todayVisits = getTodayConfirmedVisits();
@@ -11056,6 +12044,8 @@ const CONFIG = {
         const rowId = `${hh.hhId}__${m.id}`;
         const benEn = m.fullName || m.name;
         const benOr = m.fullOdia || m.odia || m.name;
+        const relationSubEn = formatRelationPrefix(m, hh, "en");
+        const relationSubOr = formatRelationPrefix(m, hh, "or");
         const statusBlob = `${m.statusNote || ""} ${m.ancStatus || ""} ${hh.careReminderEn || ""}`.toLowerCase();
 
         // 1. Pregnant women: Mamata Diwas ANC + Immunization (when Td due or <=6m)
@@ -11084,6 +12074,8 @@ const CONFIG = {
             hhId: hh.hhId,
             headEn: hh.headName,
             headOr: hh.headOdia,
+            relationSubEn,
+            relationSubOr,
             sahiEn: hh.sahi,
             sahiOr: hh.sahiOdia,
             benEn,
@@ -11091,6 +12083,7 @@ const CONFIG = {
             catEn: "Pregnant Woman",
             catOr: "ଗର୍ଭବତୀ ମହିଳା",
             poshanBucket: (mLc && mLc.poshanBucketEn) || "Pregnant Women",
+            poshanBucketOr: (mLc && mLc.poshanBucketOr) || "ଗର୍ଭବତୀ ମହିଳା",
             sessions,
             dueEn: dueEnParts.join(" · "),
             dueOr: dueOrParts.join(" · "),
@@ -11167,6 +12160,8 @@ const CONFIG = {
               hhId: hh.hhId,
               headEn: hh.headName,
               headOr: hh.headOdia,
+              relationSubEn,
+              relationSubOr,
               sahiEn: hh.sahi,
               sahiOr: hh.sahiOdia,
               benEn,
@@ -11174,6 +12169,7 @@ const CONFIG = {
               catEn: m.ageLabel ? `Child (${m.ageLabel})` : "Child",
               catOr: m.ageLabel ? `ଶିଶୁ (${localizeAgeOdia(m.ageLabel)})` : "ଶିଶୁ",
               poshanBucket: (childLc && childLc.poshanBucketEn) || "",
+              poshanBucketOr: (childLc && childLc.poshanBucketOr) || "",
               sessions,
               dueEn: dueEnParts.join(" · "),
               dueOr: dueOrParts.join(" · "),
@@ -11342,16 +12338,28 @@ const CONFIG = {
             : r.severity === "amber"
             ? iconSvg("warn")
             : iconSvg("tick");
+        const subLine = isEn
+          ? `${r.relationSubEn || `HoH: ${r.headEn}`} · ${r.hhId}`
+          : `${r.relationSubOr || `ମୁଖ୍ୟ: ${r.headOr}`} · ${r.hhId}`;
+        const catDisplay = isEn ? r.catEn : r.catOr;
+        const rawBucket = isEn
+          ? r.poshanBucket
+          : r.poshanBucketOr || r.poshanBucket;
+        const bucketDisplay =
+          rawBucket &&
+          rawBucket.trim().toLowerCase() !== String(catDisplay || "").trim().toLowerCase()
+            ? rawBucket
+            : "";
         return `
           <tr class="${r.reminded ? "is-reminded" : ""}">
             <td lang="${langAttr}">
               <strong>${escapeHtml(isEn ? r.benEn : r.benOr)}</strong>
-              <span class="due-sub-cell">${escapeHtml(isEn ? r.headEn : r.headOr)} · ${escapeHtml(r.hhId)}</span>
+              <span class="due-sub-cell">${escapeHtml(subLine)}</span>
             </td>
             <td lang="${langAttr}">${escapeHtml(isEn ? r.sahiEn : r.sahiOr)}</td>
             <td lang="${langAttr}">
-              <span>${escapeHtml(isEn ? r.catEn : r.catOr)}</span>
-              ${r.poshanBucket ? `<span class="due-sub-cell">${escapeHtml(r.poshanBucket)}</span>` : ""}
+              <span>${escapeHtml(catDisplay)}</span>
+              ${bucketDisplay ? `<span class="due-sub-cell">${escapeHtml(bucketDisplay)}</span>` : ""}
             </td>
             <td lang="${langAttr}">${escapeHtml(isEn ? r.dueEn : r.dueOr)}</td>
             <td>
@@ -11430,10 +12438,11 @@ const CONFIG = {
     }));
   }
 
-  function exportMamataSheetXlsx() {
+  async function exportMamataSheetXlsx() {
     const statusEl = el("mamata-export-status");
     const rows = buildMamataExportRows(state.maskNames);
-    if (typeof window.XLSX === "undefined") {
+    const xlsxLib = await ensureXLSX();
+    if (!xlsxLib) {
       if (statusEl) {
         statusEl.textContent =
           state.lang === "en"
@@ -11443,11 +12452,11 @@ const CONFIG = {
       }
       return;
     }
-    const ws = window.XLSX.utils.json_to_sheet(rows);
-    const wb = window.XLSX.utils.book_new();
-    window.XLSX.utils.book_append_sheet(wb, ws, "Mamata_Diwas_Due_List");
+    const ws = xlsxLib.utils.json_to_sheet(rows);
+    const wb = xlsxLib.utils.book_new();
+    xlsxLib.utils.book_append_sheet(wb, ws, "Mamata_Diwas_Due_List");
     const filename = "KathaBarta_Mamata_Diwas_Ward4.xlsx";
-    window.XLSX.writeFile(wb, filename);
+    xlsxLib.writeFile(wb, filename);
     if (statusEl) {
       statusEl.textContent =
         state.lang === "en"
@@ -11457,7 +12466,7 @@ const CONFIG = {
     }
   }
 
-  function exportRowsToXlsx(
+  async function exportRowsToXlsx(
     rows,
     sheetName,
     filenamePrefix,
@@ -11466,30 +12475,37 @@ const CONFIG = {
     extraSheets
   ) {
     const statusEl = el(statusElId);
-    if (typeof window.XLSX === "undefined") {
-      statusEl.textContent =
-        "Excel library unavailable offline. Use Preview register.";
-      statusEl.classList.remove("hidden");
+    const xlsxLib = await ensureXLSX();
+    if (!xlsxLib) {
+      if (statusEl) {
+        statusEl.textContent =
+          state.lang === "en"
+            ? "Excel library unavailable offline. Use Preview register."
+            : "ଅଫ୍ଲାଇନ୍ରେ Excel ଉପଲବ୍ଧ ନାହିଁ। ରେଜିଷ୍ଟର ଦେଖନ୍ତୁ ବ୍ୟବହାର କରନ୍ତୁ।";
+        statusEl.classList.remove("hidden");
+      }
       return;
     }
-    const ws = window.XLSX.utils.json_to_sheet(rows);
-    const wb = window.XLSX.utils.book_new();
-    window.XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    const ws = xlsxLib.utils.json_to_sheet(rows);
+    const wb = xlsxLib.utils.book_new();
+    xlsxLib.utils.book_append_sheet(wb, ws, sheetName);
     if (Array.isArray(extraSheets)) {
       for (const extra of extraSheets) {
         if (extra && extra.name && Array.isArray(extra.rows)) {
-          const extraWs = window.XLSX.utils.json_to_sheet(extra.rows);
-          window.XLSX.utils.book_append_sheet(wb, extraWs, extra.name);
+          const extraWs = xlsxLib.utils.json_to_sheet(extra.rows);
+          xlsxLib.utils.book_append_sheet(wb, extraWs, extra.name);
         }
       }
     }
     const today = new Date().toISOString().slice(0, 10);
     const suffix = mask ? "masked" : "named";
     const filename = `${filenamePrefix}_${suffix}_${today}.xlsx`;
-    window.XLSX.writeFile(wb, filename);
+    xlsxLib.writeFile(wb, filename);
 
-    statusEl.textContent = `Downloaded ${filename} (${rows.length} rows).`;
-    statusEl.classList.remove("hidden");
+    if (statusEl) {
+      statusEl.textContent = `Downloaded ${filename} (${rows.length} rows).`;
+      statusEl.classList.remove("hidden");
+    }
   }
 
   // =========================================================================
@@ -11498,9 +12514,10 @@ const CONFIG = {
 
   function collectLiveSupervisorAlerts() {
     const isEn = state.lang === "en";
+    const activeProf = getActiveWorkerProfile();
     const hhMap = new Map(state.households.map((h) => [h.hhId, h]));
 
-    // Live alerts from Sunita's IndexedDB visits (Red or Amber)
+    // Live alerts from active worker's IndexedDB visits (Red or Amber)
     const liveWard4Alerts = state.visits
       .filter((v) => v.flagSeverity === "red" || v.flagSeverity === "amber")
       .slice(0, 8)
@@ -11511,8 +12528,8 @@ const CONFIG = {
           source: "live",
           ward: "Ward 4",
           workerName: isEn
-            ? "Sunita Mohanty (Ward 4 · Live)"
-            : "ସୁନୀତା ମହାନ୍ତି (Ward 4 · Live)",
+            ? `${activeProf.name_en} (${activeProf.ward_en})`
+            : `${activeProf.name_or} (${activeProf.ward_or})`,
           hhId: v.hhId,
           householdName: hh.headName || v.hhId,
           sahi: hh.sahi || "—",
@@ -11600,12 +12617,22 @@ const CONFIG = {
 
   function renderSupervisorDashboard() {
     const isEn = state.lang === "en";
+    const activeProf = getActiveWorkerProfile();
     const isEmptyLive = !state.demoSessionActive && state.households.length === 0;
     const emptyEl = el("sup-empty-state");
     const mapCard = el("sup-map-card");
     const transSection = el("sup-transitions-section");
 
-    if (emptyEl) emptyEl.classList.toggle("hidden", !isEmptyLive);
+    if (emptyEl) {
+      emptyEl.classList.toggle("hidden", !isEmptyLive);
+      const emptyTxt = el("sup-empty-text");
+      if (emptyTxt) {
+        emptyTxt.setAttribute("lang", isEn ? "en" : "or");
+        emptyTxt.textContent = isEn
+          ? LIVE_EMPTY_STATE_COPY.en
+          : LIVE_EMPTY_STATE_COPY.or;
+      }
+    }
     if (mapCard) mapCard.classList.toggle("hidden", isEmptyLive);
     if (transSection) transSection.classList.toggle("hidden", isEmptyLive);
 
@@ -11705,15 +12732,18 @@ const CONFIG = {
         } else {
           tListEl.innerHTML = filteredTransitions
             .map((tr) => {
-              const titleText = isEn
-                ? `${tr.memberName} (${tr.headName})`
-                : `${tr.memberOdia || tr.memberName} (${tr.headOdia || tr.headName})`;
-              const bannerText = isEn ? tr.bannerEn : tr.bannerOr;
+              const titleText = formatTransitionDisplayTitle(tr, isEn);
+              const bucketText = isEn
+                ? tr.poshanBucket || "Portal Review"
+                : tr.poshanBucketOr || tr.poshanBucket || "ପୋର୍ଟାଲ୍ ଯାଞ୍ଚ";
+              const bannerText = isEn
+                ? tr.bannerEn || "Upcoming portal update"
+                : tr.bannerOr || "ଆଗାମୀ ପୋର୍ଟାଲ୍ ଅପଡେଟ୍";
               return `<button type="button" class="sup-transition-row" data-trans-hh="${escapeHtml(tr.hhId)}">
                 <div class="sup-transition-main" lang="${isEn ? "en" : "or"}">
                   <div class="sup-transition-top">
                     <strong>${escapeHtml(titleText)}</strong>
-                    <span class="lifecycle-bucket-tag">${escapeHtml(tr.poshanBucket)}</span>
+                    <span class="lifecycle-bucket-tag">${escapeHtml(bucketText)}</span>
                   </div>
                   <span class="sup-transition-banner is-${escapeHtml(tr.tone || "amber")}">${escapeHtml(bannerText)}</span>
                   <span class="sup-transition-meta">${escapeHtml(tr.hhId)} · ${escapeHtml(getZoneLabelLocalized(tr.sahi, tr.sahiOdia, state.lang))}</span>
@@ -11725,7 +12755,11 @@ const CONFIG = {
 
           tListEl.querySelectorAll("[data-trans-hh]").forEach((btn) => {
             btn.addEventListener("click", () => {
-              openHouseholdCard(btn.getAttribute("data-trans-hh"), "history");
+              openHouseholdCard(
+                btn.getAttribute("data-trans-hh"),
+                "history",
+                "supervisor"
+              );
             });
           });
         }
@@ -11826,8 +12860,12 @@ const CONFIG = {
 
     const workerRows = [
       {
-        name: isEn ? "Sunita Mohanty" : "ସୁନୀତା ମହାନ୍ତି (Sunita Mohanty)",
-        ward: "Ward 4 · Live",
+        name: isEn
+          ? activeProf.name_en
+          : `${activeProf.name_or} (${activeProf.name_en})`,
+        ward: isEn
+          ? `${activeProf.ward_en} · ${includeSeededBlock ? "Demo" : "Live"}`
+          : `${activeProf.ward_or} · ${includeSeededBlock ? "ଡେମୋ" : "ଲାଇଭ୍"}`,
         visits: sunitaToday.length,
         portal: `${sunitaEntered} / ${sunitaToday.length}`,
         alerts: sunitaOpenAlerts
@@ -11942,7 +12980,7 @@ const CONFIG = {
         }
         if (partialBlob) {
           const partialRec = createPendingQueueRecord({
-            status: "queued_offline",
+            status: "offline_audio",
             captureType: "audio",
             mimeType: partialBlob.type || "audio/webm;codecs=opus",
             durationSec: Math.max(1, MAX_RECORD_SECONDS - state.recordSecondsLeft),
@@ -11955,35 +12993,75 @@ const CONFIG = {
                 DEMO_SAMPLES[state.recordingSampleKey].text) ||
               ""
           });
-          dbPut("pendingQueue", partialRec).catch(() => {});
+          savePendingCapture(partialRec).catch(() => {});
         }
         releaseWakeLock();
       }
     });
   }
 
+  function isStandaloneDisplayMode() {
+    if (typeof window === "undefined") return false;
+    try {
+      return Boolean(
+        (window.matchMedia &&
+          window.matchMedia("(display-mode: standalone)").matches) ||
+          window.navigator.standalone === true
+      );
+    } catch (_e) {
+      return false;
+    }
+  }
+
   function initPWA() {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
+    const installBtn = el("install-pwa-btn");
+    const hideInstallBtnPermanently = () => {
+      if (installBtn) {
+        installBtn.style.display = "none";
+      }
+      try {
+        localStorage.setItem(LS_KEYS.installDismissed, "1");
+      } catch (_e) {}
+    };
+
+    if (installBtn) {
+      installBtn.style.display = "none";
+    }
+
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       state.deferredInstallPrompt = e;
-      el("pwa-install-btn").classList.remove("hidden");
+      let dismissed = false;
+      try {
+        dismissed = localStorage.getItem(LS_KEYS.installDismissed) === "1";
+      } catch (_err) {}
+      if (installBtn && !isStandaloneDisplayMode() && !dismissed) {
+        installBtn.style.display = "inline-flex";
+      }
     });
+
     window.addEventListener("appinstalled", () => {
       state.deferredInstallPrompt = null;
-      el("pwa-install-btn").classList.add("hidden");
+      hideInstallBtnPermanently();
     });
-    el("pwa-install-btn").addEventListener("click", async () => {
-      if (!state.deferredInstallPrompt) return;
-      state.deferredInstallPrompt.prompt();
-      try {
-        await state.deferredInstallPrompt.userChoice;
-      } catch (_e) {}
-      state.deferredInstallPrompt = null;
-      el("pwa-install-btn").classList.add("hidden");
-    });
+
+    if (installBtn) {
+      installBtn.addEventListener("click", async () => {
+        hideInstallBtnPermanently();
+        const promptEvent = state.deferredInstallPrompt;
+        state.deferredInstallPrompt = null;
+        if (!promptEvent || typeof promptEvent.prompt !== "function") return;
+        try {
+          promptEvent.prompt();
+          if (promptEvent.userChoice) {
+            await promptEvent.userChoice;
+          }
+        } catch (_e) {}
+      });
+    }
   }
 
   // =========================================================================
@@ -12038,9 +13116,25 @@ const CONFIG = {
       });
     }
 
+    // Worker Profile Editor (Live Mode identity)
+    const profileBtn = el("worker-profile-btn");
+    if (profileBtn) profileBtn.addEventListener("click", openProfileSheet);
+    const profileCloseBtn = el("profile-sheet-close-btn");
+    if (profileCloseBtn) profileCloseBtn.addEventListener("click", closeProfileSheet);
+    const profileSheet = el("profile-sheet");
+    if (profileSheet) {
+      profileSheet.addEventListener("click", (e) => {
+        if (e.target === profileSheet) closeProfileSheet();
+      });
+    }
+    const profileForm = el("profile-editor-form");
+    if (profileForm) {
+      profileForm.addEventListener("submit", saveProfileEditorForm);
+    }
+
     // Pillar 3: Page-1 Spatial Cluster Map Pulse Squircle, Map Sheet & Mode Toggles
     const openMapBtn = el("open-map-sheet-btn");
-    if (openMapBtn) openMapBtn.addEventListener("click", openMapSheet);
+    if (openMapBtn) openMapBtn.addEventListener("click", () => openMapSheet(null));
     const mapCloseBtn = el("map-sheet-close-btn");
     if (mapCloseBtn) mapCloseBtn.addEventListener("click", closeMapSheet);
     const mapSheet = el("map-sheet");
@@ -12149,11 +13243,40 @@ const CONFIG = {
       clearActiveHouseContext
     );
 
-    // Module B2: Offline Household Anchor Card controls
+    // v3.6 Inline Offline Saved Notice (replay + optional house tag)
+    const inlineAudioBtn = el("offline-inline-audio-btn");
+    if (inlineAudioBtn) {
+      inlineAudioBtn.addEventListener("click", toggleInlineOfflineAudio);
+    }
+    const inlineTagBtn = el("offline-inline-tag-btn");
+    if (inlineTagBtn) {
+      inlineTagBtn.addEventListener("click", () => {
+        if (!state.lastOfflineSavedId) return;
+        state.activeOfflineAnchorId = state.lastOfflineSavedId;
+        state.offlineAnchorSearch = "";
+        renderRecordTab();
+      });
+    }
+    const inlineDismissBtn = el("offline-inline-dismiss-btn");
+    if (inlineDismissBtn) {
+      inlineDismissBtn.addEventListener("click", () => {
+        cleanupInlineOfflineAudio();
+        state.lastOfflineSavedId = null;
+        renderRecordTab();
+      });
+    }
+
+    // Module B2: Offline Household Anchor Card controls + Map Picker
     el("offline-anchor-search").addEventListener("input", (e) => {
       state.offlineAnchorSearch = e.target.value;
       renderOfflineAnchorCard();
     });
+    const offlineAnchorMapBtn = el("offline-anchor-map-btn");
+    if (offlineAnchorMapBtn) {
+      offlineAnchorMapBtn.addEventListener("click", () => {
+        openMapSheet((hhId) => selectOfflineAnchorHousehold(hhId));
+      });
+    }
     el("offline-anchor-skip-btn").addEventListener("click", () => {
       state.activeOfflineAnchorId = null;
       state.offlineAnchorSearch = "";
@@ -12265,11 +13388,11 @@ const CONFIG = {
       const locHint = getSimulatedLocationHint(state.simMidway);
       if (state.simOffline || !navigator.onLine) {
         setHeardBoxState("offline_saved", {
-          textOr: "ଅଫ୍‌ଲାଇନ୍ ସେଭ୍ ହେଲା · ତଳେ ଘର ବାଛନ୍ତୁ",
-          textEn: "Saved offline · Tag household below"
+          textOr: "ଅଫ୍‌ଲାଇନ୍ ସେଭ୍ ହେଲା — ଇଣ୍ଟରନେଟ୍ ଆସିଲେ ପଢ଼ାଯିବ",
+          textEn: "Saved offline — will be reviewed when online"
         });
         const typedRec = createPendingQueueRecord({
-          status: "queued_offline",
+          status: "offline_audio",
           captureType: "audio",
           mimeType: "audio/wav",
           durationSec: 1,
@@ -12278,9 +13401,10 @@ const CONFIG = {
           isSimulatedAudio: true,
           rawTranscript: val
         });
-        await dbPut("pendingQueue", typedRec);
+        await savePendingCapture(typedRec);
         await refreshDataFromDB();
-        state.activeOfflineAnchorId = typedRec.id;
+        state.lastOfflineSavedId = typedRec.id;
+        state.activeOfflineAnchorId = null;
         state.offlineAnchorSearch = "";
         state.activeHouseContext = null;
         renderHeaderAndDrawer();
@@ -12324,7 +13448,7 @@ const CONFIG = {
 
       const isOfflineNow = state.simOffline || !navigator.onLine;
       const photoRec = createPendingQueueRecord({
-        status: isOfflineNow ? "queued_offline" : "pending_review",
+        status: isOfflineNow ? "offline_audio" : "pending_review",
         captureType: "photo",
         mimeType: "image/jpeg",
         durationSec: 1,
@@ -12335,14 +13459,15 @@ const CONFIG = {
         anchoredHouseholdId: hh.hhId
       });
       const photoQueueId = photoRec.id;
-      await dbPut("pendingQueue", photoRec);
+      await savePendingCapture(photoRec);
 
       if (isOfflineNow) {
         state.pendingPhotoCapture = null;
         el("photo-preview-wrap").classList.add("hidden");
         el("paper-photo-input").value = "";
         el("fallback-card").classList.add("hidden");
-        state.activeOfflineAnchorId = photoQueueId;
+        state.lastOfflineSavedId = photoQueueId;
+        state.activeOfflineAnchorId = null;
         state.offlineAnchorSearch = "";
         state.activeHouseContext = null;
         await refreshDataFromDB();
@@ -12375,7 +13500,7 @@ const CONFIG = {
       );
     });
 
-    // Queue Review button & Disambiguation Replay
+    // Queue Review button & Disambiguation Replay, Live Search & Map Picker
     el("queue-review-btn").addEventListener("click", reviewNextQueuedVisit);
     el("disambig-replay-btn").addEventListener("click", () => {
       if (state.pendingDisambig) {
@@ -12387,6 +13512,19 @@ const CONFIG = {
         );
       }
     });
+    const disambigSearchInput = el("disambig-search-input");
+    if (disambigSearchInput) {
+      disambigSearchInput.addEventListener("input", (e) => {
+        state.disambigSearchQuery = e.target.value;
+        renderRecordTab();
+      });
+    }
+    const disambigPickMapBtn = el("disambig-pick-map-btn");
+    if (disambigPickMapBtn) {
+      disambigPickMapBtn.addEventListener("click", () => {
+        openMapSheet((hhId) => resolveDisambiguation(hhId));
+      });
+    }
 
     // Ward Search & Sahi Filter
     el("ward-search").addEventListener("input", (e) => {
@@ -12403,12 +13541,8 @@ const CONFIG = {
       });
     });
 
-    // Household Card & Verification Controls
-    el("back-to-ward-btn").addEventListener("click", () => {
-      cleanupDraftAudio();
-      state.selectedHhId = null;
-      renderWardTab();
-    });
+    // Household Card & Verification Controls (Unified Return-to-Origin Back Navigation)
+    el("back-to-ward-btn").addEventListener("click", handleBackToOriginClick);
     el("subtab-confirm").addEventListener("click", () => {
       state.activeSubtab = "confirm";
       renderHouseholdCard();
@@ -12473,23 +13607,7 @@ const CONFIG = {
     );
     el("discard-draft-btn").addEventListener("click", handleDiscardButtonClick);
 
-    // Option 4A: Offline Queue Triage navigation buttons
-    const offlineBackBtn = el("offline-queue-back-btn");
-    if (offlineBackBtn) {
-      offlineBackBtn.addEventListener("click", () => {
-        cleanupDraftAudio();
-        resetDiscardConfirm();
-        state.activeDraft = null;
-        state.selectedHhId = null;
-        switchTab("record");
-        requestAnimationFrame(() => {
-          const tray = el("pending-review-tray");
-          if (tray && !tray.classList.contains("hidden") && tray.scrollIntoView) {
-            tray.scrollIntoView({ behavior: "smooth", block: "start" });
-          }
-        });
-      });
-    }
+    // Option 4A: Offline Queue Triage navigation buttons (back unified in #back-to-ward-btn)
     const nextQueueReviewBtn = el("next-queue-review-btn");
     if (nextQueueReviewBtn) {
       nextQueueReviewBtn.addEventListener("click", async () => {
@@ -12710,6 +13828,7 @@ const CONFIG = {
         closeAnmHandoverSheet();
         closeMamataSheet();
         closeMapSheet();
+        closeProfileSheet();
         el("register-modal").classList.add("hidden");
         closeKeypad();
       }
@@ -12717,8 +13836,9 @@ const CONFIG = {
   }
 
   async function init() {
-    // Hydrate Demo session flag first so mode-scoped localStorage & DB target match immediately
+    // Hydrate Demo session flag & Live worker profile first so mode-scoped storage matches immediately
     state.demoSessionActive = loadDemoSessionFlag();
+    state.liveProfile = loadLiveProfile();
     loadFlags();
     const initialGreeting = pickInitialGreeting();
     state.lastTimeBucket = initialGreeting.bucket;
@@ -12740,6 +13860,18 @@ const CONFIG = {
     applyStaticTranslations();
     renderRoleViews();
     updateMapPulseSquircle();
+
+    // Lazily warm SheetJS when idle and online (never blocks initial render)
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      const warmSheetJs = () => {
+        if (navigator.onLine) ensureXLSX().catch(() => {});
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(warmSheetJs, { timeout: 4000 });
+      } else {
+        setTimeout(warmSheetJs, 2000);
+      }
+    }
   }
 
   if (typeof window !== "undefined") {
@@ -12790,7 +13922,24 @@ const CONFIG = {
       evaluateSpatialZones,
       extractDynamicHouseholdDraft,
       extractDynamicNewMemberForHousehold,
-      snapCoordCoarse
+      snapCoordCoarse,
+      // v3.6 state isolation, reliability & localization helpers
+      DEFAULT_LIVE_PROFILE,
+      DEMO_WORKER_PROFILE,
+      LIVE_EMPTY_STATE_COPY,
+      MATCH_CONFIDENCE_THRESHOLD,
+      loadLiveProfile,
+      saveLiveProfile,
+      getActiveWorkerProfile,
+      getDemoSeedData,
+      isOfflinePendingStatus,
+      getPendingQueueSummary,
+      formatTransitionDisplayTitle,
+      formatRelationPrefix,
+      serializeBlobForStorage,
+      reconstructBlobFromStorage,
+      ensureXLSX,
+      isStandaloneDisplayMode
     };
     document.addEventListener("DOMContentLoaded", init);
   }
