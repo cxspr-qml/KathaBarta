@@ -4210,19 +4210,71 @@ const CONFIG = {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, "readonly");
       const req = tx.objectStore(storeName).getAll();
-      req.onsuccess = () => resolve(req.result || []);
+      req.onsuccess = () => resolve((req.result || []).map(buffersToBlobs));
       req.onerror = () => reject(req.error);
+    });
+  }
+
+  // WebKit refuses Blobs in IndexedDB when storage is ephemeral (Safari Private
+  // Browsing, some in-app browsers): "UnknownError: Error preparing Blob/File
+  // data to be stored in object store". When that happens, store the bytes as
+  // an ArrayBuffer and rebuild the Blob on read, so the capture is not lost.
+  const IDB_BLOB_FIELDS = ["audioBlob", "photoBlob"];
+
+  function hasBlobFields(value) {
+    return (
+      Boolean(value) &&
+      typeof Blob !== "undefined" &&
+      IDB_BLOB_FIELDS.some((k) => value[k] instanceof Blob)
+    );
+  }
+
+  async function blobsToBuffers(value) {
+    const out = Object.assign({}, value);
+    for (const k of IDB_BLOB_FIELDS) {
+      const b = out[k];
+      if (b instanceof Blob) {
+        out[k] = { __kbBlob: true, type: b.type || "", data: await b.arrayBuffer() };
+      }
+    }
+    return out;
+  }
+
+  function buffersToBlobs(value) {
+    if (!value || typeof value !== "object") return value;
+    for (const k of IDB_BLOB_FIELDS) {
+      const v = value[k];
+      if (v && v.__kbBlob) {
+        value[k] = new Blob([v.data], { type: v.type });
+      }
+    }
+    return value;
+  }
+
+  function idbPutOnce(db, storeName, value) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      // tx.error can be null on abort; never reject with a bare null.
+      const fail = () => reject(tx.error || new Error("IndexedDB write failed"));
+      tx.oncomplete = () => resolve();
+      tx.onerror = fail;
+      tx.onabort = fail;
+      try {
+        tx.objectStore(storeName).put(value);
+      } catch (err) {
+        reject(err);
+      }
     });
   }
 
   async function dbPut(storeName, value, explicitDbName) {
     const db = await openDB(explicitDbName);
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readwrite");
-      tx.objectStore(storeName).put(value);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    try {
+      await idbPutOnce(db, storeName, value);
+    } catch (err) {
+      if (!hasBlobFields(value)) throw err;
+      await idbPutOnce(db, storeName, await blobsToBuffers(value));
+    }
   }
 
   async function dbDelete(storeName, key, explicitDbName) {
@@ -4430,7 +4482,18 @@ const CONFIG = {
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
-  function getLocationHint() {
+  // A fix this good will not get meaningfully better; stop sampling early.
+  const GOOD_FIX_ACCURACY_M = 30;
+  // Longest the worker waits for GPS after tapping stop.
+  const POST_STOP_LOCATION_WAIT_MS = 1200;
+
+  /**
+   * Samples GPS for up to 8 s and resolves with the best fix as a hint.
+   * Pass a `control` object to get `control.settleNow()`, which resolves
+   * immediately with the best fix seen so far. Recording starts sampling
+   * at mic-on, so by the time the worker taps stop the fix is usually in.
+   */
+  function getLocationHint(control) {
     return new Promise((resolve) => {
       if (typeof navigator === "undefined" || !navigator.geolocation) {
         resolve({
@@ -4513,6 +4576,12 @@ const CONFIG = {
       }
 
       const timer = setTimeout(finish, 8000);
+      if (control) {
+        control.settleNow = () => {
+          clearTimeout(timer);
+          finish();
+        };
+      }
       try {
         watchId = navigator.geolocation.watchPosition(
           (pos) => {
@@ -4523,6 +4592,10 @@ const CONFIG = {
                 longitude: pos.coords.longitude,
                 accuracy: pos.coords.accuracy
               };
+            }
+            if (bestFix.accuracy <= GOOD_FIX_ACCURACY_M) {
+              clearTimeout(timer);
+              finish();
             }
           },
           () => {
@@ -4536,6 +4609,56 @@ const CONFIG = {
         finish();
       }
     });
+  }
+
+  /**
+   * Persist a capture to the pending queue. Returns false (and tells the
+   * worker) instead of throwing, so a failed write can never leave the
+   * recorder stuck in its "recording" state.
+   */
+  async function savePendingCapture(pqRecord) {
+    try {
+      await dbPut("pendingQueue", pqRecord);
+    } catch (err) {
+      console.warn("[KathaBarta] could not save capture", err);
+      const msgOr = "ସେଭ୍ ହେଲା ନାହିଁ · ଫୋନ୍ ଷ୍ଟୋରେଜ୍ ଦେଖନ୍ତୁ ବା ଟାଇପ୍ କରନ୍ତୁ";
+      const msgEn = "Could not save · check phone storage or type it";
+      setHeardBoxState("listening", { textOr: msgOr, textEn: msgEn });
+      showAppToast(state.lang === "en" ? msgEn : msgOr, 5000);
+      return false;
+    }
+    await refreshDataFromDB();
+    renderHeaderAndDrawer();
+    return true;
+  }
+
+  /** Begin GPS sampling alongside a recording (no-op in simulated-GPS mode). */
+  function startRecordingLocationSampling() {
+    state.recordingLocation = null;
+    if (state.simMidway) return;
+    const control = {};
+    state.recordingLocation = { control, promise: getLocationHint(control) };
+  }
+
+  /**
+   * Resolve the location for a just-stopped recording: give the sampler a
+   * short grace period, then take the best fix so far instead of blocking
+   * the worker for the full 8 s window.
+   */
+  async function settleRecordingLocation() {
+    const sampler = state.recordingLocation || (() => {
+      const control = {};
+      return { control, promise: getLocationHint(control) };
+    })();
+    state.recordingLocation = null;
+    const grace = setTimeout(() => {
+      if (sampler.control.settleNow) sampler.control.settleNow();
+    }, POST_STOP_LOCATION_WAIT_MS);
+    try {
+      return await sampler.promise;
+    } finally {
+      clearTimeout(grace);
+    }
   }
 
   function getSimulatedLocationHint(simMidway) {
@@ -8672,6 +8795,7 @@ const CONFIG = {
     await acquireWakeLock();
     setRecordingUI(true);
     startKonarkCountdown(true);
+    startRecordingLocationSampling();
 
     try {
       if (typeof MediaRecorder !== "undefined") {
@@ -8805,6 +8929,11 @@ const CONFIG = {
     playCue("stop");
     await releaseWakeLock();
     setRecordingUI(false);
+    // The mic is off: stop saying "Listening…" while we save and locate.
+    setHeardBoxState("listening", {
+      textOr: "ସେଭ୍ ହେଉଛି…",
+      textEn: "Saving…"
+    });
 
     const hasRealAudio = Boolean(recordedBlob && recordedBlob.size > 0);
     const finalBlob = hasRealAudio
@@ -8815,7 +8944,7 @@ const CONFIG = {
     const isOfflineNow = state.simOffline || !navigator.onLine;
     const locHint = state.simMidway
       ? getSimulatedLocationHint(true)
-      : await getLocationHint();
+      : await settleRecordingLocation();
 
     const transcript = state.liveRecognizedText.trim();
     const pqRecord = createPendingQueueRecord({
@@ -8830,9 +8959,7 @@ const CONFIG = {
     });
     const queueId = pqRecord.id;
 
-    await dbPut("pendingQueue", pqRecord);
-    await refreshDataFromDB();
-    renderHeaderAndDrawer();
+    if (!(await savePendingCapture(pqRecord))) return;
 
     if (isOfflineNow) {
       state.activeOfflineAnchorId = queueId;
@@ -8929,13 +9056,14 @@ const CONFIG = {
     });
     const queueId = pqRecord.id;
 
-    await dbPut("pendingQueue", pqRecord);
-    await refreshDataFromDB();
-    renderHeaderAndDrawer();
-
     let transcript = "";
+    let saved = false;
     try {
-      if (isOfflineNow) {
+      // Inside the try so the finally below always resets the recorder.
+      saved = await savePendingCapture(pqRecord);
+      if (!saved) {
+        // Nothing to transcribe; fall through to the finally.
+      } else if (isOfflineNow) {
         setHeardBoxState("offline_saved", {
           textOr: "ଅଫ୍‌ଲାଇନ୍ ସେଭ୍ ହେଲା · ତଳେ ଘର ବାଛନ୍ତୁ",
           textEn: "Saved offline · Tag household below"
@@ -8968,6 +9096,8 @@ const CONFIG = {
       await releaseWakeLock();
       setRecordingUI(false);
     }
+
+    if (!saved) return;
 
     if (isOfflineNow) {
       state.activeOfflineAnchorId = queueId;
