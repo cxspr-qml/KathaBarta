@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kathabarta-v3.5';
+const CACHE_NAME = 'kathabarta-v3.6';
 const FONT_CACHE_NAME = 'kathabarta-fonts-v3.5';
 
 const APP_SHELL_FILES = [
@@ -168,7 +168,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin) {
     if (
       url.pathname.startsWith('/@') ||
-      url.pathname.startsWith('/node_modules/')
+      url.pathname.startsWith('/node_modules/') ||
+      // Live API: never cache. A cached /api/health would keep reporting
+      // "no voice keys" after they are added.
+      url.pathname.startsWith('/api/')
     ) {
       return;
     }

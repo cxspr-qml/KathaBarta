@@ -28,10 +28,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./styles.css" />
-    <script
-      src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
-      defer
-    ></script>
+    <!-- SheetJS loads on demand when an Excel export is tapped (see ensureXLSX in app.js). -->
     <script src="./app.js" defer></script>
   </head>
   <body>
@@ -1880,8 +1877,7 @@
               ଡେମୋ ଓ ଭୂମିକା
             </h2>
             <p id="demo-sheet-subtitle" class="subtitle-en" lang="en">
-              Judge &amp; ASHA Training Sandbox · Hidden in field builds
-              (DEMO_MODE = false)
+              Practice ward for judges and ASHA training · ⚙ reopens this
             </p>
           </div>
           <button
