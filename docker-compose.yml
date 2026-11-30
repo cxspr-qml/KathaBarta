@@ -1,0 +1,32 @@
+# docker compose up --build        -> http://localhost:8080
+# docker compose --profile tunnel up --build
+#   also starts a Cloudflare quick tunnel and prints a public https URL,
+#   so a real phone gets a secure context (mic + service worker + install).
+services:
+  app:
+    build: .
+    image: kathabarta:local
+    container_name: kathabarta
+    ports:
+      - "${KB_PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:2025.11.1
+    command: tunnel --no-autoupdate --url http://app:8080
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped

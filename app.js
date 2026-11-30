@@ -1,5 +1,8 @@
 const CONFIG = {
-  WORKER_URL: "",
+  // Same-origin voice API (/api/health, /api/stt, /api/tts). Served by
+  // worker.js on Cloudflare and by server.js under docker compose. Set to ""
+  // to force browser-only speech (scripted demo + Web Speech API).
+  VOICE_API_BASE: "/api",
   STATE_PROFILE: "OD",
   HACKATHON_COBRAND: true,
   SUB_UNIT_LABEL: { or: "ସାହି", en: "Sahi" }
@@ -176,13 +179,123 @@ const CONFIG = {
     return scored.slice(0, maxCandidates).map((s) => s.hh);
   }
 
+  // -------------------------------------------------------------------------
+  // VOICE API CLIENT (matches worker.js: raw audio body, not multipart)
+  //   GET  /api/health           -> { ok, sarvam, gemini }
+  //   POST /api/stt?lang=od|en   -> body: audio Blob, Content-Type: its mime,
+  //                                 x-keyterms: encodeURIComponent(JSON array)
+  //                              <- { transcript, provider }
+  //   POST /api/tts              -> { text } <- audio/wav
+  // Odia STT needs SARVAM_API_KEY; English STT and all TTS need GEMINI_API_KEY.
+  // -------------------------------------------------------------------------
+  const VOICE_HEALTH_TTL_MS = 5 * 60 * 1000;
+  // reachable: the health probe got an answer (false = network/server down,
+  // worth retrying); sarvam/gemini: which keys the server has.
+  const voiceApi = { reachable: false, sarvam: false, gemini: false, checkedAt: 0, inflight: null };
+
+  function voiceApiUrl(path) {
+    return `${String(CONFIG.VOICE_API_BASE || "").replace(/\/$/, "")}${path}`;
+  }
+
+  function isOnlineNow() {
+    return !(typeof state !== "undefined" && state.simOffline) && navigator.onLine;
+  }
+
+  /** Probe /api/health (cached 5 min). Never throws; failures mean "no server". */
+  async function refreshVoiceApiHealth(force) {
+    if (!CONFIG.VOICE_API_BASE || !isOnlineNow()) return voiceApi;
+    if (!force && Date.now() - voiceApi.checkedAt < VOICE_HEALTH_TTL_MS) return voiceApi;
+    if (voiceApi.inflight) return voiceApi.inflight;
+    voiceApi.inflight = (async () => {
+      try {
+        const res = await fetchWithTimeout(voiceApiUrl("/health"), { cache: "no-store" }, 4000);
+        const data = res.ok ? await res.json() : {};
+        voiceApi.reachable = res.ok;
+        voiceApi.sarvam = Boolean(data.sarvam);
+        voiceApi.gemini = Boolean(data.gemini);
+      } catch (_e) {
+        voiceApi.reachable = false;
+        voiceApi.sarvam = false;
+        voiceApi.gemini = false;
+      }
+      voiceApi.checkedAt = Date.now();
+      voiceApi.inflight = null;
+      return voiceApi;
+    })();
+    return voiceApi.inflight;
+  }
+
+  /** Worker language code for a UI/BCP-47 language ("or-IN" -> "od"). */
+  function sttLangCode(lang) {
+    return String(lang || "").toLowerCase().startsWith("en") ? "en" : "od";
+  }
+
+  /** True when the server can transcribe this language right now (cached health). */
+  function canServerTranscribe(lang) {
+    if (!CONFIG.VOICE_API_BASE || !isOnlineNow()) return false;
+    return sttLangCode(lang) === "en" ? voiceApi.gemini : voiceApi.sarvam;
+  }
+
+  function canServerSpeak() {
+    return Boolean(CONFIG.VOICE_API_BASE) && isOnlineNow() && voiceApi.gemini;
+  }
+
   /**
-   * Single transcribe(audioBlob, lang, onWordChunk) seam:
-   * - When CONFIG.WORKER_URL is empty, Demo Mode streams scripted text word by word.
-   * - In Prompt 2 live relay mode, posts audioBlob + lang to CONFIG.WORKER_URL (15s timeout).
+   * Ward vocabulary sent as STT key terms so names and Sahis come back spelled
+   * the way the register spells them. The worker merges these with its own
+   * defaults and keeps 50, so send the most useful ~30.
+   */
+  function buildSttKeyterms() {
+    const terms = [];
+    const add = (t) => {
+      const v = String(t || "").trim();
+      if (v && v.length <= 64 && !terms.includes(v)) terms.push(v);
+    };
+    const hhs = (typeof state !== "undefined" && state.households) || [];
+    for (const h of hhs) {
+      add(h.headName);
+      add(h.sahi);
+    }
+    for (const h of hhs) {
+      for (const m of h.members || []) add(m.shortName || m.name);
+    }
+    return terms.slice(0, 30);
+  }
+
+  /** POST one clip to /api/stt. Resolves to the transcript string, or throws. */
+  async function serverTranscribe(audioBlob, lang) {
+    const res = await fetchWithTimeout(
+      voiceApiUrl(`/stt?lang=${sttLangCode(lang)}`),
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": (audioBlob && audioBlob.type) || "audio/webm",
+          "x-keyterms": encodeURIComponent(JSON.stringify(buildSttKeyterms()))
+        },
+        body: audioBlob
+      },
+      20000
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      // 503 + fallback:true means the key is missing; stop asking for a while.
+      if (data && data.fallback) voiceApi.checkedAt = 0;
+      throw new Error(data.error || `STT failed (${res.status})`);
+    }
+    return String(data.transcript || "").trim();
+  }
+
+  function isScriptedDemoBlob(blob) {
+    return Boolean(blob && (demoBlobTexts.has(blob) || blob._demoTranscript));
+  }
+
+  /**
+   * transcribe(audioBlob, lang, onWordChunk):
+   * - Scripted demo clips stream their script word by word (no network).
+   * - Real recordings go to /api/stt.
    */
   async function transcribe(audioBlob, lang, onWordChunk) {
-    if (!CONFIG.WORKER_URL) {
+    if (!audioBlob || isScriptedDemoBlob(audioBlob) || !canServerTranscribe(lang)) {
       const text =
         (audioBlob && demoBlobTexts.get(audioBlob)) ||
         (audioBlob && audioBlob._demoTranscript) ||
@@ -200,24 +313,7 @@ const CONFIG = {
       return built;
     }
 
-    const mime = (audioBlob && audioBlob.type) || "audio/webm";
-    const ext = mime.includes("mp4") ? "m4a" : "webm";
-    const formData = new FormData();
-    formData.append("audio", audioBlob, `visit.${ext}`);
-    formData.append("lang", lang || "or-IN");
-    const response = await fetchWithTimeout(
-      CONFIG.WORKER_URL,
-      {
-        method: "POST",
-        body: formData
-      },
-      WORKER_TIMEOUT_MS
-    );
-    if (!response.ok) {
-      throw new Error("Speech relay unavailable");
-    }
-    const data = await response.json();
-    const transcript = data.transcript || "";
+    const transcript = await serverTranscribe(audioBlob, lang);
     if (typeof onWordChunk === "function") {
       onWordChunk(transcript);
     }
@@ -225,11 +321,11 @@ const CONFIG = {
   }
 
   /**
-   * Unified Prompt 2 extraction seam for voice ("audio") or paper-note photo ("image"):
-   * - When CONFIG.WORKER_URL is empty:
-   *   - "audio": streams via transcribe() and parses with the local Odia/English parser.
-   *   - "image": returns a local paper-note capture envelope for manual keypad confirmation
-   *     (no heavy client OCR model).
+   * Extraction seam for voice ("audio") or paper-note photo ("image").
+   * - "audio": transcribe() (scripted for demo clips, /api/stt for real ones);
+   *   the local Odia/English parser does the extraction.
+   * - "image": there is no OCR endpoint, so photos always go to manual keypad
+   *   confirmation.
    */
   async function extractFromCapture(blob, type, context) {
     const candidates = selectCandidateHouseholds(
@@ -237,58 +333,25 @@ const CONFIG = {
       context || {}
     );
 
-    if (!CONFIG.WORKER_URL) {
-      if (type === "image") {
-        return {
-          mode: "manual-photo",
-          transcript: "",
-          candidates,
-          blobSizeKb: blob ? Math.max(1, Math.round(blob.size / 1024)) : 0
-        };
-      }
-      const transcript = await transcribe(
-        blob,
-        (context && context.lang) || "or-IN",
-        context && context.onWordChunk
-      );
+    if (type === "image") {
       return {
-        mode: "local-parser",
-        transcript,
-        candidates
+        mode: "manual-photo",
+        transcript: "",
+        candidates,
+        blobSizeKb: blob ? Math.max(1, Math.round(blob.size / 1024)) : 0
       };
     }
 
-    const mime = (blob && blob.type) || "";
-    const audioExt = mime.includes("mp4") ? "m4a" : "webm";
-    const formData = new FormData();
-    formData.append(
-      "capture",
+    const transcript = await transcribe(
       blob,
-      type === "image" ? "note.jpg" : `visit.${audioExt}`
+      (context && context.lang) || "or-IN",
+      context && context.onWordChunk
     );
-    formData.append("type", type);
-    formData.append(
-      "candidates",
-      JSON.stringify(
-        candidates.map((h) => ({
-          hhId: h.hhId,
-          headName: h.headName,
-          sahi: h.sahi
-        }))
-      )
-    );
-    const response = await fetchWithTimeout(
-      CONFIG.WORKER_URL,
-      {
-        method: "POST",
-        body: formData
-      },
-      WORKER_TIMEOUT_MS
-    );
-    if (!response.ok) {
-      throw new Error("Capture relay unavailable");
-    }
-    return response.json();
+    return {
+      mode: isScriptedDemoBlob(blob) ? "local-parser" : "server-stt",
+      transcript,
+      candidates
+    };
   }
 
   // =========================================================================
@@ -4222,19 +4285,71 @@ const CONFIG = {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, "readonly");
       const req = tx.objectStore(storeName).getAll();
-      req.onsuccess = () => resolve(req.result || []);
+      req.onsuccess = () => resolve((req.result || []).map(buffersToBlobs));
       req.onerror = () => reject(req.error);
+    });
+  }
+
+  // WebKit refuses Blobs in IndexedDB when storage is ephemeral (Safari Private
+  // Browsing, some in-app browsers): "UnknownError: Error preparing Blob/File
+  // data to be stored in object store". When that happens, store the bytes as
+  // an ArrayBuffer and rebuild the Blob on read, so the capture is not lost.
+  const IDB_BLOB_FIELDS = ["audioBlob", "photoBlob"];
+
+  function hasBlobFields(value) {
+    return (
+      Boolean(value) &&
+      typeof Blob !== "undefined" &&
+      IDB_BLOB_FIELDS.some((k) => value[k] instanceof Blob)
+    );
+  }
+
+  async function blobsToBuffers(value) {
+    const out = Object.assign({}, value);
+    for (const k of IDB_BLOB_FIELDS) {
+      const b = out[k];
+      if (b instanceof Blob) {
+        out[k] = { __kbBlob: true, type: b.type || "", data: await b.arrayBuffer() };
+      }
+    }
+    return out;
+  }
+
+  function buffersToBlobs(value) {
+    if (!value || typeof value !== "object") return value;
+    for (const k of IDB_BLOB_FIELDS) {
+      const v = value[k];
+      if (v && v.__kbBlob) {
+        value[k] = new Blob([v.data], { type: v.type });
+      }
+    }
+    return value;
+  }
+
+  function idbPutOnce(db, storeName, value) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      // tx.error can be null on abort; never reject with a bare null.
+      const fail = () => reject(tx.error || new Error("IndexedDB write failed"));
+      tx.oncomplete = () => resolve();
+      tx.onerror = fail;
+      tx.onabort = fail;
+      try {
+        tx.objectStore(storeName).put(value);
+      } catch (err) {
+        reject(err);
+      }
     });
   }
 
   async function dbPut(storeName, value, explicitDbName) {
     const db = await openDB(explicitDbName);
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readwrite");
-      tx.objectStore(storeName).put(value);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    try {
+      await idbPutOnce(db, storeName, value);
+    } catch (err) {
+      if (!hasBlobFields(value)) throw err;
+      await idbPutOnce(db, storeName, await blobsToBuffers(value));
+    }
   }
 
   async function dbDelete(storeName, key, explicitDbName) {
@@ -4442,7 +4557,18 @@ const CONFIG = {
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
-  function getLocationHint() {
+  // A fix this good will not get meaningfully better; stop sampling early.
+  const GOOD_FIX_ACCURACY_M = 30;
+  // Longest the worker waits for GPS after tapping stop.
+  const POST_STOP_LOCATION_WAIT_MS = 1200;
+
+  /**
+   * Samples GPS for up to 8 s and resolves with the best fix as a hint.
+   * Pass a `control` object to get `control.settleNow()`, which resolves
+   * immediately with the best fix seen so far. Recording starts sampling
+   * at mic-on, so by the time the worker taps stop the fix is usually in.
+   */
+  function getLocationHint(control) {
     return new Promise((resolve) => {
       if (typeof navigator === "undefined" || !navigator.geolocation) {
         resolve({
@@ -4525,6 +4651,12 @@ const CONFIG = {
       }
 
       const timer = setTimeout(finish, 8000);
+      if (control) {
+        control.settleNow = () => {
+          clearTimeout(timer);
+          finish();
+        };
+      }
       try {
         watchId = navigator.geolocation.watchPosition(
           (pos) => {
@@ -4535,6 +4667,10 @@ const CONFIG = {
                 longitude: pos.coords.longitude,
                 accuracy: pos.coords.accuracy
               };
+            }
+            if (bestFix.accuracy <= GOOD_FIX_ACCURACY_M) {
+              clearTimeout(timer);
+              finish();
             }
           },
           () => {
@@ -4548,6 +4684,56 @@ const CONFIG = {
         finish();
       }
     });
+  }
+
+  /**
+   * Persist a capture to the pending queue. Returns false (and tells the
+   * worker) instead of throwing, so a failed write can never leave the
+   * recorder stuck in its "recording" state.
+   */
+  async function savePendingCapture(pqRecord) {
+    try {
+      await dbPut("pendingQueue", pqRecord);
+    } catch (err) {
+      console.warn("[KathaBarta] could not save capture", err);
+      const msgOr = "ସେଭ୍ ହେଲା ନାହିଁ · ଫୋନ୍ ଷ୍ଟୋରେଜ୍ ଦେଖନ୍ତୁ ବା ଟାଇପ୍ କରନ୍ତୁ";
+      const msgEn = "Could not save · check phone storage or type it";
+      setHeardBoxState("listening", { textOr: msgOr, textEn: msgEn });
+      showAppToast(state.lang === "en" ? msgEn : msgOr, 5000);
+      return false;
+    }
+    await refreshDataFromDB();
+    renderHeaderAndDrawer();
+    return true;
+  }
+
+  /** Begin GPS sampling alongside a recording (no-op in simulated-GPS mode). */
+  function startRecordingLocationSampling() {
+    state.recordingLocation = null;
+    if (state.simMidway) return;
+    const control = {};
+    state.recordingLocation = { control, promise: getLocationHint(control) };
+  }
+
+  /**
+   * Resolve the location for a just-stopped recording: give the sampler a
+   * short grace period, then take the best fix so far instead of blocking
+   * the worker for the full 8 s window.
+   */
+  async function settleRecordingLocation() {
+    const sampler = state.recordingLocation || (() => {
+      const control = {};
+      return { control, promise: getLocationHint(control) };
+    })();
+    state.recordingLocation = null;
+    const grace = setTimeout(() => {
+      if (sampler.control.settleNow) sampler.control.settleNow();
+    }, POST_STOP_LOCATION_WAIT_MS);
+    try {
+      return await sampler.promise;
+    } finally {
+      clearTimeout(grace);
+    }
   }
 
   function getSimulatedLocationHint(simMidway) {
@@ -4628,6 +4814,56 @@ const CONFIG = {
    * Falls back cleanly to browser SpeechSynthesis, and shows a calm note if
    * the device lacks an Odia (or-IN) voice pack.
    */
+  // Read-backs repeat (Listen, replay, next member), so keep the last few
+  // synthesised clips in memory instead of paying the round trip again.
+  const TTS_CACHE_MAX = 24;
+  const ttsCache = new Map();
+  let activeSpeechAudio = null;
+
+  async function fetchServerSpeech(text) {
+    const key = String(text).trim().slice(0, 600);
+    if (ttsCache.has(key)) {
+      const hit = ttsCache.get(key);
+      ttsCache.delete(key);
+      ttsCache.set(key, hit);
+      return hit;
+    }
+    const resp = await fetchWithTimeout(
+      voiceApiUrl("/tts"),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: key })
+      },
+      WORKER_TIMEOUT_MS
+    );
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      if (data && data.fallback) voiceApi.checkedAt = 0;
+      return null;
+    }
+    const blob = await resp.blob();
+    ttsCache.set(key, blob);
+    if (ttsCache.size > TTS_CACHE_MAX) {
+      ttsCache.delete(ttsCache.keys().next().value);
+    }
+    return blob;
+  }
+
+  function playSpeechBlob(blob) {
+    if (activeSpeechAudio) {
+      try {
+        activeSpeechAudio.pause();
+      } catch (_e) {}
+    }
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    activeSpeechAudio = audio;
+    audio.onended = () => URL.revokeObjectURL(url);
+    return audio.play();
+  }
+
   async function speakText(text, lang, noteElId) {
     const noteEl = noteElId ? el(noteElId) : null;
     if (noteEl) {
@@ -4638,24 +4874,13 @@ const CONFIG = {
 
     const targetLang = lang || (state.lang === "en" ? "en-IN" : "or-IN");
 
-    if (CONFIG.WORKER_URL) {
+    // Server TTS (Gemini via /api/tts) speaks Odia on every phone, including
+    // the many with no Odia voice pack installed.
+    if (canServerSpeak()) {
       try {
-        const endpoint = `${CONFIG.WORKER_URL.replace(/\/$/, "")}/speak`;
-        const resp = await fetchWithTimeout(
-          endpoint,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text, lang: targetLang })
-          },
-          WORKER_TIMEOUT_MS
-        );
-        if (resp.ok) {
-          const blob = await resp.blob();
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          audio.onended = () => URL.revokeObjectURL(url);
-          await audio.play();
+        const blob = await fetchServerSpeech(text);
+        if (blob) {
+          await playSpeechBlob(blob);
           return;
         }
       } catch (_e) {
@@ -4945,6 +5170,10 @@ const CONFIG = {
       photoBlob: f.photoBlob || null,
       isSimulatedAudio: Boolean(f.isSimulatedAudio),
       rawTranscript: typeof f.rawTranscript === "string" ? f.rawTranscript : "",
+      // Language the worker spoke in, so a clip queued offline is sent to the
+      // right STT model when the phone reconnects.
+      captureLang:
+        f.captureLang || (state.lang === "en" ? "en-IN" : "or-IN"),
       anchoredHouseholdId: f.anchoredHouseholdId || ctxHhId || null,
       anchoredMemberId: f.anchoredMemberId || ctxMemberId || null,
       extractedDraft: f.extractedDraft || null
@@ -6175,6 +6404,10 @@ const CONFIG = {
       or: "ମାଇକ୍ ଅନୁମତି ମିଳିଲା ନାହିଁ। ଦୟାକରି ଟାଇପ୍ କରନ୍ତୁ କିମ୍ବା ଖାତାର ଫଟୋ ଉଠାନ୍ତୁ।",
       en: "Microphone permission was denied. Please type or photograph a paper note."
     },
+    insecure: {
+      or: "ମାଇକ୍ ପାଇଁ ସୁରକ୍ଷିତ (https) ଲିଙ୍କ୍ ଦରକାର। https ଲିଙ୍କ୍ ଖୋଲନ୍ତୁ, କିମ୍ବା ଏବେ ଟାଇପ୍ କରନ୍ତୁ।",
+      en: "The mic needs the secure (https) link. Open the https link, or type for now."
+    },
     unsupported: {
       or: "ଏହି ବ୍ରାଉଜରରେ ସିଧା ଭଏସ୍ ଟାଇପିଂ ଉପଲବ୍ଧ ନାହିଁ। ଦୟାକରି ଟାଇପ୍ କରନ୍ତୁ କିମ୍ବା ଖାତାର ଫଟୋ ଉଠାନ୍ତୁ।",
       en: "Voice recognition is not supported on this browser. Please type or photograph a paper note."
@@ -7117,6 +7350,7 @@ const CONFIG = {
       resetDiscardConfirm();
     }
     state.activeTab = tabName;
+    if (tabName === "export") ensureXLSX(); // warm before the export tap
     const panels = {
       record: el("panel-record"),
       ward: el("panel-ward"),
@@ -7635,11 +7869,72 @@ const CONFIG = {
     };
   }
 
-  async function processQueuedOfflineToPendingReview() {
+  /**
+   * Clips recorded offline have audio but no text (browser speech needs the
+   * network). Before they become drafts, send each one to /api/stt so the
+   * household matcher and parser have something to work with. A clip that
+   * can't be transcribed keeps transcriptionStatus so review can say why.
+   * `onProgress(doneCount, total, item)` lets the queue UI follow along.
+   */
+  async function transcribeQueuedClips(items, onProgress) {
+    const todo = items.filter(
+      (q) =>
+        q.captureType === "audio" &&
+        !String(q.rawTranscript || "").trim() &&
+        !q.isSimulatedAudio &&
+        q.audioBlob &&
+        q.audioBlob.size > 0
+    );
+    if (todo.length === 0) return 0;
+    // The "online" event often fires a moment before requests actually get
+    // through (captive portals, a radio still waking up). Retry the probe a
+    // few times before deciding the server is unavailable.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await refreshVoiceApiHealth(true);
+      if (voiceApi.reachable || !isOnlineNow()) break;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    let done = 0;
+    for (let i = 0; i < todo.length; i++) {
+      const item = todo[i];
+      const lang = item.captureLang || "or-IN";
+      if (typeof onProgress === "function") onProgress(i, todo.length, item);
+      if (!canServerTranscribe(lang)) {
+        item.transcriptionStatus = "unavailable";
+        continue;
+      }
+      try {
+        item.rawTranscript = await serverTranscribe(item.audioBlob, lang);
+        item.transcriptionStatus = item.rawTranscript ? "done" : "empty";
+        if (item.rawTranscript) done++;
+      } catch (_e) {
+        item.transcriptionStatus = "failed";
+      }
+    }
+    if (typeof onProgress === "function") onProgress(todo.length, todo.length, null);
+    return done;
+  }
+
+  let queueProcessing = null;
+
+  function processQueuedOfflineToPendingReview() {
+    // "online" events, the dock button and the offline toggle can all fire
+    // together; run the queue once.
+    if (!queueProcessing) {
+      queueProcessing = processQueuedOfflineOnce().finally(() => {
+        queueProcessing = null;
+      });
+    }
+    return queueProcessing;
+  }
+
+  async function processQueuedOfflineOnce() {
     const queued = state.pendingQueue.filter(
       (q) => q.status === "queued_offline"
     );
     if (queued.length === 0) return 0;
+
+    await transcribeQueuedClips(queued);
 
     for (const item of queued) {
       item.extractedDraft = buildExtractedDraftForQueueItem(item);
@@ -8652,9 +8947,20 @@ const CONFIG = {
     const SpeechRec =
       window.SpeechRecognition || window.webkitSpeechRecognition || null;
 
-    // If online, no WORKER_URL, and browser doesn't support SpeechRecognition,
-    // open Dual Fallback card cleanly with structured reason key.
-    if (!isOfflineNow && !CONFIG.WORKER_URL && !SpeechRec) {
+    // Mic and offline storage need https (or localhost). Say so plainly
+    // instead of blaming the browser.
+    if (window.isSecureContext === false) {
+      openFallbackCard("text", "insecure");
+      return;
+    }
+
+    const captureLang = state.lang === "en" ? "en-IN" : "or-IN";
+    if (!isOfflineNow) await refreshVoiceApiHealth(false);
+    const serverStt = !isOfflineNow && canServerTranscribe(captureLang);
+
+    // Online with neither server STT nor browser SpeechRecognition: offer
+    // type / photo instead of recording audio nobody can transcribe.
+    if (!isOfflineNow && !serverStt && !SpeechRec) {
       openFallbackCard("text", "unsupported");
       return;
     }
@@ -8691,6 +8997,7 @@ const CONFIG = {
     await acquireWakeLock();
     setRecordingUI(true);
     startKonarkCountdown(true);
+    startRecordingLocationSampling();
 
     try {
       if (typeof MediaRecorder !== "undefined") {
@@ -8729,8 +9036,10 @@ const CONFIG = {
       return;
     }
 
-    // Online + empty WORKER_URL: run browser SpeechRecognition with or-IN -> en-IN fallback
-    if (!CONFIG.WORKER_URL && SpeechRec) {
+    // Server STT transcribes the recording on stop, so leave the mic to
+    // MediaRecorder alone (Android Chrome can't share it with SpeechRecognition).
+    // Without the server, run browser SpeechRecognition (or-IN -> en-IN fallback).
+    if (!serverStt && SpeechRec) {
       startIsolatedSpeechRecognition(
         SpeechRec,
         state.lang === "en" ? "en-IN" : "or-IN",
@@ -8824,6 +9133,11 @@ const CONFIG = {
     playCue("stop");
     await releaseWakeLock();
     setRecordingUI(false);
+    // The mic is off: stop saying "Listening…" while we save and locate.
+    setHeardBoxState("listening", {
+      textOr: "ସେଭ୍ ହେଉଛି…",
+      textEn: "Saving…"
+    });
 
     const hasRealAudio = Boolean(recordedBlob && recordedBlob.size > 0);
     const finalBlob = hasRealAudio
@@ -8834,7 +9148,7 @@ const CONFIG = {
     const isOfflineNow = state.simOffline || !navigator.onLine;
     const locHint = state.simMidway
       ? getSimulatedLocationHint(true)
-      : await getLocationHint();
+      : await settleRecordingLocation();
 
     const transcript = state.liveRecognizedText.trim();
     const pqRecord = createPendingQueueRecord({
@@ -8849,9 +9163,7 @@ const CONFIG = {
     });
     const queueId = pqRecord.id;
 
-    await dbPut("pendingQueue", pqRecord);
-    await refreshDataFromDB();
-    renderHeaderAndDrawer();
+    if (!(await savePendingCapture(pqRecord))) return;
 
     if (isOfflineNow) {
       state.activeOfflineAnchorId = queueId;
@@ -8869,24 +9181,30 @@ const CONFIG = {
       return;
     }
 
-    if (CONFIG.WORKER_URL) {
+    const captureLang = state.lang === "en" ? "en-IN" : "or-IN";
+    if (hasRealAudio && canServerTranscribe(captureLang)) {
       setHeardBoxState("listening", {
-        textOr: "ଅପେକ୍ଷା କରନ୍ତୁ…",
-        textEn: "Please wait…"
+        textOr: "ଲେଖୁଛି…",
+        textEn: "Writing it down…"
       });
       try {
         const res = await extractFromCapture(finalBlob, "audio", {
-          lang: state.lang === "en" ? "en-IN" : "or-IN",
+          lang: captureLang,
           locationHint: locHint
         });
         if (res && res.transcript) {
+          pqRecord.rawTranscript = res.transcript;
+          await dbPut("pendingQueue", pqRecord).catch(() => {});
           await processTranscriptToReview(res.transcript, queueId, locHint);
           return;
         }
-      } catch (_e) {}
+      } catch (_e) {
+        // Server STT failed: fall through to the browser transcript, if any.
+      }
     }
 
     if (!transcript) {
+      setHeardBoxState("idle");
       openFallbackCard("text", "no_speech");
       return;
     }
@@ -8948,13 +9266,14 @@ const CONFIG = {
     });
     const queueId = pqRecord.id;
 
-    await dbPut("pendingQueue", pqRecord);
-    await refreshDataFromDB();
-    renderHeaderAndDrawer();
-
     let transcript = "";
+    let saved = false;
     try {
-      if (isOfflineNow) {
+      // Inside the try so the finally below always resets the recorder.
+      saved = await savePendingCapture(pqRecord);
+      if (!saved) {
+        // Nothing to transcribe; fall through to the finally.
+      } else if (isOfflineNow) {
         setHeardBoxState("offline_saved", {
           textOr: "ଅଫ୍‌ଲାଇନ୍ ସେଭ୍ ହେଲା · ତଳେ ଘର ବାଛନ୍ତୁ",
           textEn: "Saved offline · Tag household below"
@@ -8987,6 +9306,8 @@ const CONFIG = {
       await releaseWakeLock();
       setRecordingUI(false);
     }
+
+    if (!saved) return;
 
     if (isOfflineNow) {
       state.activeOfflineAnchorId = queueId;
@@ -11217,6 +11538,7 @@ const CONFIG = {
   function openMamataSheet() {
     const sheet = el("mamata-sheet");
     if (!sheet) return;
+    ensureXLSX(); // warm before the export tap
     if (state.mamataCloseTimerId) {
       clearTimeout(state.mamataCloseTimerId);
       state.mamataCloseTimerId = null;
@@ -11430,9 +11752,38 @@ const CONFIG = {
     }));
   }
 
-  function exportMamataSheetXlsx() {
+  // SheetJS is ~900 KB and only needed for Excel export. Loading it as a
+  // deferred <script> in <head> held app.js back until it downloaded (defer
+  // scripts run in order), which cost ~10 s on a slow 3G link. Load it on
+  // first export instead. sw.js still precaches this URL at install, so
+  // export keeps working offline once the app has been opened online.
+  const SHEETJS_SRC =
+    "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+  let xlsxLoading = null;
+
+  function ensureXLSX() {
+    if (typeof window.XLSX !== "undefined") return Promise.resolve(true);
+    if (!xlsxLoading) {
+      xlsxLoading = new Promise((resolve) => {
+        const s = document.createElement("script");
+        s.src = SHEETJS_SRC;
+        s.async = true;
+        s.onload = () => resolve(typeof window.XLSX !== "undefined");
+        s.onerror = () => {
+          s.remove();
+          xlsxLoading = null; // allow a retry once back online
+          resolve(false);
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return xlsxLoading;
+  }
+
+  async function exportMamataSheetXlsx() {
     const statusEl = el("mamata-export-status");
     const rows = buildMamataExportRows(state.maskNames);
+    await ensureXLSX();
     if (typeof window.XLSX === "undefined") {
       if (statusEl) {
         statusEl.textContent =
@@ -11457,7 +11808,7 @@ const CONFIG = {
     }
   }
 
-  function exportRowsToXlsx(
+  async function exportRowsToXlsx(
     rows,
     sheetName,
     filenamePrefix,
@@ -11466,6 +11817,7 @@ const CONFIG = {
     extraSheets
   ) {
     const statusEl = el(statusElId);
+    await ensureXLSX();
     if (typeof window.XLSX === "undefined") {
       statusEl.textContent =
         "Excel library unavailable offline. Use Preview register.";
@@ -11966,6 +12318,16 @@ const CONFIG = {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
+    // Fetch SheetJS once the app is idle, so it never delays first paint
+    // but is ready (and SW-cached) before anyone needs an export.
+    window.addEventListener("load", () => {
+      const warm = () => navigator.onLine && ensureXLSX();
+      if ("requestIdleCallback" in window) {
+        requestIdleCallback(warm, { timeout: 8000 });
+      } else {
+        setTimeout(warm, 4000);
+      }
+    });
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       state.deferredInstallPrompt = e;
@@ -12731,6 +13093,13 @@ const CONFIG = {
     bindEvents();
     bindVisibilityPersistence();
     initPWA();
+    // Learn which server voices are configured; also picks up clips that
+    // were queued offline and the app was closed before reconnecting.
+    refreshVoiceApiHealth(false).then(() => {
+      if (isOnlineNow() && state.pendingQueue.some((q) => q.status === "queued_offline")) {
+        processQueuedOfflineToPendingReview();
+      }
+    });
     setHeardBoxState("idle");
     if (state.demoSessionActive) {
       // Settled state on reload: show co-brand + morphed Gear without replaying entrance wave
