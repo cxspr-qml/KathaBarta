@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en" class="notranslate">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google" content="notranslate" />
+  <title>KathaBarta — Live Voice Pipeline Test</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #faf7f2; color: #1f2937; max-width: 520px; margin: 0 auto; padding: 16px; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+    h2 { font-size: 16px; margin: 0 0 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    button { border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 600; cursor: pointer; background: #0f766e; color: #fff; font-size: 14px; }
+    button.sec { background: #e5e7eb; color: #111827; }
+    button.rec { background: #dc2626; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    textarea, select { width: 100%; box-sizing: border-box; border: 1px solid #d1d5db; border-radius: 10px; padding: 10px; font-size: 14px; margin: 8px 0; background: #fff; }
+    pre { background: #111827; color: #e5e7eb; padding: 10px; border-radius: 10px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; margin: 8px 0 0; }
+    audio { width: 100%; margin-top: 8px; }
+    .meta { font-size: 12px; color: #4b5563; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>1. Backend Health Check</h2>
+    <button id="healthBtn">Check /api/health</button>
+    <pre id="healthOut">Tap to verify Cloudflare Secrets...</pre>
+  </div>
+
+  <div class="card">
+    <h2>2. Live STT Test (Sarvam Odia / Gemini EN)</h2>
+    <select id="sttLang">
+      <option value="od">Odia (od-IN) → Sarvam Saaras v4</option>
+      <option value="en">English (en-IN) → Gemini 3.8 Flash</option>
+    </select>
+    <div class="row">
+      <button id="recBtn">Start Recording</button>
+      <button id="stopBtn" class="sec" disabled>Stop &amp; Send</button>
+    </div>
+    <div id="sttMeta" class="meta">Idle (auto-stops at 28s)</div>
+    <audio id="recPlayback" controls hidden></audio>
+    <pre id="sttOut">Transcript &amp; latency will appear here...</pre>
+  </div>
+
+  <div class="card">
+    <h2>3. Live TTS Test (Gemini 3.8 Flash-Lite → Flash)</h2>
+    <div class="row">
+      <button id="fillOd" class="sec">Sample Odia</button>
+      <button id="fillEn" class="sec">Sample English</button>
+    </div>
+    <textarea id="ttsText" rows="3">ଉପର ସାହି, ଅନିତା ଦାସ, ଝିଅ ରିୟା ଓଜନ ୭.୨ କେଜି — ଠିକ୍ ଅଛି।</textarea>
+    <button id="ttsBtn">Generate &amp; Play Audio</button>
+    <div id="ttsMeta" class="meta">Idle</div>
+    <audio id="ttsAudio" controls></audio>
+    <pre id="ttsOut">Model &amp; latency will appear here...</pre>
+  </div>
+
+  <script>
+    const WARD4_KEYTERMS = [
+      "Upar Sahi", "Tala Sahi", "Ramesh Balia", "Anita Das", "Mamata Behera",
+      "Kanhei Sahu", "Riya", "Mili", "MUAC", "Hb", "IFA", "Td-2", "ପୋଲିଓ ବୁନ୍ଦା"
+    ];
+
+    let lastRecUrl = null;
+    let lastTtsUrl = null;
+
+    // 1. Health check
+    document.getElementById("healthBtn").onclick = async () => {
+      const out = document.getElementById("healthOut");
+      out.textContent = "Checking...";
+      const t0 = performance.now();
+      try {
+        const r = await fetch("/api/health", { cache: "no-store" });
+        const text = await r.text();
+        let formatted = text;
+        try { formatted = JSON.stringify(JSON.parse(text), null, 2); } catch {}
+        out.textContent = `HTTP ${r.status} (${Math.round(performance.now() - t0)} ms)\n${formatted}`;
+      } catch (e) {
+        out.textContent = "Error: " + e.message;
+      }
+    };
+
+    // 2. STT test
+    let recorder = null, chunks = [], stream = null, autoStopTimer = null, tickTimer = null, recStartedAt = 0;
+    const recBtn = document.getElementById("recBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const sttMeta = document.getElementById("sttMeta");
+    const sttOut = document.getElementById("sttOut");
+    const recPlayback = document.getElementById("recPlayback");
+
+    function pickMime() {
+      if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return "";
+      for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]) {
+        if (MediaRecorder.isTypeSupported(m)) return m;
+      }
+      return "";
+    }
+
+    recBtn.onclick = async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          sttOut.textContent = "Microphone API unavailable (ensure HTTPS).";
+          return;
+        }
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = pickMime();
+        const opts = mimeType ? { mimeType, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 };
+        recorder = new MediaRecorder(stream, opts);
+        chunks = [];
+        recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+        recorder.onstop = sendAudio;
+        recorder.start(250);
+        recStartedAt = Date.now();
+        recBtn.disabled = true;
+        recBtn.classList.add("rec");
+        stopBtn.disabled = false;
+        sttMeta.textContent = `Recording 0.0s / 28s (${recorder.mimeType || mimeType || "default"})...`;
+        tickTimer = setInterval(() => {
+          const sec = ((Date.now() - recStartedAt) / 1000).toFixed(1);
+          sttMeta.textContent = `Recording ${sec}s / 28s (${recorder.mimeType || mimeType || "default"})...`;
+        }, 200);
+        autoStopTimer = setTimeout(() => { if (recorder && recorder.state === "recording") stopBtn.click(); }, 28000);
+      } catch (e) {
+        sttOut.textContent = "Mic error: " + e.message;
+      }
+    };
+
+    stopBtn.onclick = () => {
+      clearTimeout(autoStopTimer);
+      clearInterval(tickTimer);
+      if (recorder && recorder.state === "recording") recorder.stop();
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      recBtn.disabled = false;
+      recBtn.classList.remove("rec");
+      stopBtn.disabled = true;
+    };
+
+    async function sendAudio() {
+      const mime = recorder?.mimeType || "audio/webm";
+      const blob = new Blob(chunks, { type: mime });
+      if (blob.size < 200) {
+        sttMeta.textContent = "Recording too short — hold/speak for at least 1 second.";
+        return;
+      }
+      if (lastRecUrl) URL.revokeObjectURL(lastRecUrl);
+      lastRecUrl = URL.createObjectURL(blob);
+      recPlayback.src = lastRecUrl;
+      recPlayback.hidden = false;
+
+      const lang = document.getElementById("sttLang").value;
+      sttMeta.textContent = `Uploading ${(blob.size / 1024).toFixed(1)} KB (${mime}) to /api/stt?lang=${lang}...`;
+      sttOut.textContent = "Waiting for API...";
+      const t0 = performance.now();
+      try {
+        const res = await fetch(`/api/stt?lang=${encodeURIComponent(lang)}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": mime,
+            "x-keyterms": encodeURIComponent(JSON.stringify(WARD4_KEYTERMS))
+          },
+          body: blob
+        });
+        const ms = Math.round(performance.now() - t0);
+        const text = await res.text();
+        let data = {};
+        try { data = JSON.parse(text); } catch { data = { raw: text }; }
+        sttMeta.textContent = `Done in ${ms} ms · HTTP ${res.status} · ${(blob.size / 1024).toFixed(1)} KB`;
+        sttOut.textContent = JSON.stringify(data, null, 2);
+        if (data.transcript) document.getElementById("ttsText").value = data.transcript;
+      } catch (e) {
+        sttOut.textContent = "Fetch error: " + e.message;
+      }
+    }
+
+    // 3. TTS test
+    document.getElementById("fillOd").onclick = () => {
+      document.getElementById("ttsText").value = "ଉପର ସାହି, ଅନିତା ଦାସ, ଝିଅ ରିୟା ଓଜନ ୭.୨ କେଜି — ଠିକ୍ ଅଛି।";
+    };
+    document.getElementById("fillEn").onclick = () => {
+      document.getElementById("ttsText").value = "Upar Sahi, Anita Das, daughter Riya weight 7.2 kg. Recorded cleanly.";
+    };
+
+    document.getElementById("ttsBtn").onclick = async () => {
+      const text = document.getElementById("ttsText").value.trim();
+      const ttsBtn = document.getElementById("ttsBtn");
+      const ttsMeta = document.getElementById("ttsMeta");
+      const ttsOut = document.getElementById("ttsOut");
+      const ttsAudio = document.getElementById("ttsAudio");
+      if (!text) return;
+
+      ttsBtn.disabled = true;
+      ttsMeta.textContent = "Calling /api/tts...";
+      ttsOut.textContent = "Waiting...";
+      const t0 = performance.now();
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const ms = Math.round(performance.now() - t0);
+        const ct = res.headers.get("content-type") || "";
+        const model = res.headers.get("x-tts-model") || "unknown";
+        if (!res.ok) {
+          const err = await res.text();
+          ttsMeta.textContent = `Failed in ${ms} ms · HTTP ${res.status}`;
+          ttsOut.textContent = err;
+          return;
+        }
+        const blob = await res.blob();
+        if (lastTtsUrl) URL.revokeObjectURL(lastTtsUrl);
+        lastTtsUrl = URL.createObjectURL(blob);
+        ttsAudio.src = lastTtsUrl;
+        let playNote = "Playing";
+        try { await ttsAudio.play(); } catch { playNote = "Tap Play button on audio bar"; }
+        ttsMeta.textContent = `Ready in ${ms} ms · ${(blob.size / 1024).toFixed(1)} KB · ${ct} · ${playNote}`;
+        ttsOut.textContent = `HTTP ${res.status}\nX-TTS-Model: ${model}\nLatency: ${ms} ms`;
+      } catch (e) {
+        ttsOut.textContent = "Fetch error: " + e.message;
+      } finally {
+        ttsBtn.disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>
