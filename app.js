@@ -7098,6 +7098,7 @@ const CONFIG = {
       resetDiscardConfirm();
     }
     state.activeTab = tabName;
+    if (tabName === "export") ensureXLSX(); // warm before the export tap
     const panels = {
       record: el("panel-record"),
       ward: el("panel-ward"),
@@ -11177,6 +11178,7 @@ const CONFIG = {
   function openMamataSheet() {
     const sheet = el("mamata-sheet");
     if (!sheet) return;
+    ensureXLSX(); // warm before the export tap
     if (state.mamataCloseTimerId) {
       clearTimeout(state.mamataCloseTimerId);
       state.mamataCloseTimerId = null;
@@ -11390,9 +11392,38 @@ const CONFIG = {
     }));
   }
 
-  function exportMamataSheetXlsx() {
+  // SheetJS is ~900 KB and only needed for Excel export. Loading it as a
+  // deferred <script> in <head> held app.js back until it downloaded (defer
+  // scripts run in order), which cost ~10 s on a slow 3G link. Load it on
+  // first export instead. sw.js still precaches this URL at install, so
+  // export keeps working offline once the app has been opened online.
+  const SHEETJS_SRC =
+    "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+  let xlsxLoading = null;
+
+  function ensureXLSX() {
+    if (typeof window.XLSX !== "undefined") return Promise.resolve(true);
+    if (!xlsxLoading) {
+      xlsxLoading = new Promise((resolve) => {
+        const s = document.createElement("script");
+        s.src = SHEETJS_SRC;
+        s.async = true;
+        s.onload = () => resolve(typeof window.XLSX !== "undefined");
+        s.onerror = () => {
+          s.remove();
+          xlsxLoading = null; // allow a retry once back online
+          resolve(false);
+        };
+        document.head.appendChild(s);
+      });
+    }
+    return xlsxLoading;
+  }
+
+  async function exportMamataSheetXlsx() {
     const statusEl = el("mamata-export-status");
     const rows = buildMamataExportRows(state.maskNames);
+    await ensureXLSX();
     if (typeof window.XLSX === "undefined") {
       if (statusEl) {
         statusEl.textContent =
@@ -11417,7 +11448,7 @@ const CONFIG = {
     }
   }
 
-  function exportRowsToXlsx(
+  async function exportRowsToXlsx(
     rows,
     sheetName,
     filenamePrefix,
@@ -11426,6 +11457,7 @@ const CONFIG = {
     extraSheets
   ) {
     const statusEl = el(statusElId);
+    await ensureXLSX();
     if (typeof window.XLSX === "undefined") {
       statusEl.textContent =
         "Excel library unavailable offline. Use Preview register.";
@@ -11926,6 +11958,16 @@ const CONFIG = {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
+    // Fetch SheetJS once the app is idle, so it never delays first paint
+    // but is ready (and SW-cached) before anyone needs an export.
+    window.addEventListener("load", () => {
+      const warm = () => navigator.onLine && ensureXLSX();
+      if ("requestIdleCallback" in window) {
+        requestIdleCallback(warm, { timeout: 8000 });
+      } else {
+        setTimeout(warm, 4000);
+      }
+    });
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       state.deferredInstallPrompt = e;
