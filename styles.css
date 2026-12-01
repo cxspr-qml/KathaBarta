@@ -206,22 +206,38 @@ body {
   justify-content: space-between;
   flex-wrap: nowrap;
   gap: 8px;
-  padding: 8px 12px;
-  min-height: 58px;
-  background-color: #ffffff;
-  border-bottom: 1px solid var(--border);
+  padding: 8px 12px 16px;
+  min-height: 66px;
+  background: linear-gradient(
+    180deg,
+    rgba(252, 251, 248, 0.80) 0%,
+    rgba(250, 249, 246, 0.68) 100%
+  );
+  -webkit-backdrop-filter: blur(14px) saturate(165%);
+  backdrop-filter: blur(14px) saturate(165%);
+  border-bottom: 1px solid rgba(15, 118, 110, 0.10);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.72),
+    0 4px 20px -10px rgba(15, 23, 42, 0.08);
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease;
 }
 
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .app-header-row {
-    background-color: rgba(255, 255, 255, 0.88);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    box-shadow: inset 0 -1px 0 rgba(213, 207, 194, 0.55);
-  }
+.app-header-shell.is-scrolled .app-header-row {
+  background: linear-gradient(
+    180deg,
+    rgba(252, 251, 248, 0.88) 0%,
+    rgba(250, 249, 246, 0.78) 100%
+  );
+  border-bottom-color: rgba(15, 118, 110, 0.16);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.85),
+    0 8px 24px -10px rgba(15, 23, 42, 0.14);
 }
 
-/* Option A: Contained Right-to-Left Teal Signal Wave Layer (strictly inside .app-header-row) */
+/* v3.8: Contained Frosted Glass Radial Light Wave + Refraction Sheen (GPU-only) */
 .header-wave-layer {
   position: absolute;
   inset: 0;
@@ -230,39 +246,88 @@ body {
   z-index: 0;
 }
 
+.header-wave-pulse {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  width: 150px;
+  height: 150px;
+  margin-top: -75px;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(20, 184, 166, 0.28) 38%,
+    rgba(15, 118, 110, 0.10) 64%,
+    transparent 78%
+  );
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.75),
+    0 0 22px rgba(20, 184, 166, 0.22);
+  transform: scale(0.35);
+  will-change: transform, opacity;
+}
+
 .header-wave-sweep {
   position: absolute;
   top: 0;
   bottom: 0;
   left: -45%;
-  width: 65%;
+  width: 68%;
   opacity: 0;
   background: linear-gradient(
-    90deg,
+    102deg,
     transparent 0%,
-    rgba(15, 118, 110, 0.16) 45%,
-    rgba(15, 118, 110, 0.24) 55%,
+    rgba(255, 255, 255, 0.56) 36%,
+    rgba(20, 184, 166, 0.22) 52%,
+    rgba(15, 118, 110, 0.10) 68%,
     transparent 100%
   );
-  transform: translate3d(260%, 0, 0);
+  transform: translate3d(240%, 0, 0);
   will-change: transform, opacity;
 }
 
+.app-header-shell.is-wave-running .header-wave-pulse {
+  animation: kbHeaderGlassPulse 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 .app-header-shell.is-wave-running .header-wave-sweep {
-  animation: kbHeaderTealWave 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: kbHeaderTealWave 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes kbHeaderGlassPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  20% {
+    opacity: 0.92;
+  }
+  65% {
+    opacity: 0.52;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.6);
+  }
 }
 
 @keyframes kbHeaderTealWave {
   0% {
-    opacity: 0.9;
+    opacity: 0;
     transform: translate3d(240%, 0, 0);
   }
-  70% {
-    opacity: 1;
+  22% {
+    opacity: 0.85;
+  }
+  72% {
+    opacity: 0.58;
   }
   100% {
     opacity: 0;
-    transform: translate3d(-110%, 0, 0);
+    transform: translate3d(-115%, 0, 0);
   }
 }
 
@@ -274,7 +339,7 @@ body {
   gap: 7px;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .brand-mark {
@@ -287,11 +352,12 @@ body {
 }
 
 .brand-block {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   flex: 0 1 auto;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .brand-odia {
@@ -377,74 +443,96 @@ body {
   height: auto;
 }
 
-/* Diagonal specular glint sweeping once across Wispr mark at 380ms */
+/* v3.8: Slow, crisp diagonal specular glass-shine across Wispr Flow lockup (1550ms) */
 .wispr-glint-sweep {
   position: absolute;
-  top: -30%;
-  bottom: -30%;
-  left: -60%;
-  width: 48%;
+  top: -35%;
+  bottom: -35%;
+  left: -65%;
+  width: 64%;
   pointer-events: none;
   opacity: 0;
   background: linear-gradient(
-    115deg,
+    112deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.72) 50%,
+    rgba(255, 255, 255, 0) 32%,
+    rgba(255, 255, 255, 0.88) 49%,
+    rgba(20, 184, 166, 0.26) 57%,
+    rgba(255, 255, 255, 0) 72%,
     transparent 100%
   );
-  transform: translate3d(-120%, 0, 0) skewX(-20deg);
+  transform: translate3d(-130%, 0, 0) skewX(-18deg);
+  will-change: transform, opacity;
 }
 
-/* Option A Entrance Choreography (fires once when entering Demo from idle) */
+/* v3.8 Entrance Choreography (GPU-only transform + opacity, zero repaints) */
 .brand-cobrand.is-entering .cobrand-cross {
   opacity: 0;
-  transform: scale(0.6);
-  animation: kbCobrandCrossIn 200ms ease-out 140ms forwards;
+  transform: translate3d(-4px, 0, 0) scale(0.86);
+  animation: kbCobrandCrossIn 620ms cubic-bezier(0.22, 1, 0.36, 1) 140ms forwards;
 }
 
 .brand-cobrand.is-entering .wispr-logo-wrap {
   opacity: 0;
-  transform: translate3d(-8px, 0, 0);
-  filter: blur(4px);
-  animation: kbCobrandWisprIn 320ms cubic-bezier(0.22, 1, 0.36, 1) 190ms forwards;
+  transform: translate3d(-6px, 0, 0) scale(0.94);
+  animation: kbCobrandWisprIn 620ms cubic-bezier(0.22, 1, 0.36, 1) 140ms forwards;
 }
 
 .brand-cobrand.is-entering .wispr-glint-sweep {
-  animation: kbWisprGlintSweep 480ms ease-out 380ms 1 forwards;
+  animation: kbWisprGlintSweep 1550ms cubic-bezier(0.37, 0, 0.25, 1) 320ms 1 forwards;
 }
 
 @keyframes kbCobrandCrossIn {
   from {
     opacity: 0;
-    transform: scale(0.6);
+    transform: translate3d(-4px, 0, 0) scale(0.86);
   }
   to {
     opacity: 0.85;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes kbCobrandWisprIn {
   from {
     opacity: 0;
-    transform: translate3d(-8px, 0, 0);
-    filter: blur(4px);
+    transform: translate3d(-6px, 0, 0) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
-    filter: blur(0px);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
+/* Two graceful passes (1 full luminous sweep + 1 gentle secondary gleam), then settles cleanly */
 @keyframes kbWisprGlintSweep {
   0% {
-    opacity: 0.95;
-    transform: translate3d(-120%, 0, 0) skewX(-20deg);
+    opacity: 0;
+    transform: translate3d(-130%, 0, 0) skewX(-18deg);
+  }
+  10% {
+    opacity: 0.96;
+  }
+  48% {
+    opacity: 0.92;
+  }
+  56% {
+    opacity: 0;
+    transform: translate3d(340%, 0, 0) skewX(-18deg);
+  }
+  58% {
+    opacity: 0;
+    transform: translate3d(-130%, 0, 0) skewX(-18deg);
+  }
+  68% {
+    opacity: 0.52;
+  }
+  92% {
+    opacity: 0.34;
   }
   100% {
     opacity: 0;
-    transform: translate3d(380%, 0, 0) skewX(-20deg);
+    transform: translate3d(340%, 0, 0) skewX(-18deg);
   }
 }
 
@@ -457,6 +545,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .app-header-shell.is-wave-running .header-wave-pulse,
   .app-header-shell.is-wave-running .header-wave-sweep,
   .brand-cobrand.is-entering .wispr-glint-sweep {
     animation: none;
@@ -464,19 +553,18 @@ body {
   }
 
   .brand-cobrand.is-entering .cobrand-cross {
-    transform: scale(1);
-    animation: kbReducedFadeIn 150ms ease-out forwards;
+    transform: none;
+    animation: kbReducedFadeIn 180ms ease-out forwards;
   }
 
   .brand-cobrand.is-entering .wispr-logo-wrap {
     transform: none;
-    filter: none;
-    animation: kbReducedFadeIn 150ms ease-out forwards;
+    animation: kbReducedFadeIn 180ms ease-out forwards;
   }
 
   .brand-cobrand.is-retracting {
     transform: none;
-    transition: opacity 150ms ease-out;
+    transition: opacity 180ms ease-out;
   }
 
   @keyframes kbReducedFadeIn {
@@ -509,9 +597,11 @@ body {
   min-width: 82px;
   padding: 2px;
   border-radius: 9999px;
-  border: 1px solid rgba(213, 207, 194, 0.92);
-  background-color: rgba(246, 244, 239, 0.92);
-  box-shadow: inset 0 1px 2px rgba(27, 27, 27, 0.06);
+  border: 1px solid rgba(15, 118, 110, 0.14);
+  background-color: rgba(255, 255, 255, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 1px 3px rgba(15, 23, 42, 0.05);
   flex-shrink: 0;
 }
 
@@ -600,8 +690,8 @@ body {
   min-width: 34px;
   padding: 0 10px;
   border-radius: 9999px;
-  border: 1px solid rgba(213, 207, 194, 0.88);
-  background-color: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(15, 118, 110, 0.14);
+  background-color: rgba(255, 255, 255, 0.62);
   color: var(--text-main);
   font-family: var(--font-odia);
   font-size: 12px;
@@ -609,7 +699,9 @@ body {
   line-height: 1.15;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 1px 3px rgba(27, 27, 27, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 1px 3px rgba(15, 23, 42, 0.06);
   transition:
     transform 120ms ease,
     background-color 160ms ease,
@@ -720,7 +812,7 @@ body {
 /* Single-row protection for co-branded header on ultra-narrow viewports (320px-359px) */
 @media (max-width: 359px) {
   .app-header-shell.is-demo-cobrand .app-header-row {
-    padding: 8px 6px;
+    padding: 8px 6px 16px;
     gap: 4px;
   }
 
@@ -819,7 +911,7 @@ body {
   }
 
   .app-header-shell.is-demo-cobrand .app-header-row {
-    padding: 8px 8px;
+    padding: 8px 8px 16px;
     gap: 5px;
   }
 
@@ -902,7 +994,7 @@ body {
 
 @media (min-width: 480px) {
   .app-header-shell.is-demo-cobrand .app-header-row {
-    padding: 8px 10px;
+    padding: 8px 10px 16px;
     gap: 6px;
   }
 
@@ -978,7 +1070,7 @@ body {
   }
 
   .app-header-shell.is-demo-cobrand .app-header-row {
-    padding: 8px 12px;
+    padding: 8px 12px 16px;
     gap: 8px;
   }
 
@@ -1126,7 +1218,7 @@ select:focus-visible {
 /* Main Content */
 .app-main {
   flex: 1;
-  padding: 14px 14px 92px;
+  padding: 14px 14px 104px;
 }
 
 .supervisor-main {
@@ -3125,28 +3217,35 @@ select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Bottom Navigation — Sliding Jade-Glass Bubble Chrome */
+/* Bottom Navigation — v3.8 Frosted Clinical Glass Chrome */
 .bottom-nav {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: 40;
   max-width: 960px;
   margin: 0 auto;
-  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)) 6px;
-  background-color: rgba(255, 255, 255, 0.94);
-  border-top: 1px solid rgba(213, 207, 194, 0.85);
+  padding: 6px 8px max(10px, env(safe-area-inset-bottom, 0px)) 8px;
+  background: linear-gradient(
+    180deg,
+    rgba(252, 251, 248, 0.74) 0%,
+    rgba(248, 247, 243, 0.82) 100%
+  );
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  border-top: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 -1px 0 rgba(15, 118, 110, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.90),
+    0 -10px 28px -12px rgba(15, 23, 42, 0.10);
 }
 
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .app-header-row,
+  .app-header-shell.is-scrolled .app-header-row,
   .bottom-nav {
-    background-color: rgba(255, 255, 255, 0.86);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-    box-shadow:
-      0 -2px 14px rgba(27, 27, 27, 0.06),
-      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    background: rgba(250, 249, 246, 0.96);
   }
 }
 
@@ -3171,10 +3270,9 @@ select:focus-visible {
   width: calc((100% - 12px) / 3);
   height: 100%;
   border-radius: 9999px;
-  background-color: rgba(15, 118, 110, 0.13);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.88),
-    0 2px 8px rgba(15, 118, 110, 0.12);
+  background: rgba(15, 118, 110, 0.12);
+  border: 1px solid rgba(15, 118, 110, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.70);
   transform: translate3d(calc(var(--active-tab, 0) * (100% + 6px)), 0, 0);
   transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
@@ -3184,14 +3282,14 @@ select:focus-visible {
 .bottom-nav-bubble::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -1px;
   border-radius: 9999px;
   padding: 1px;
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.92),
-    rgba(15, 118, 110, 0.28) 55%,
-    rgba(15, 118, 110, 0.42)
+    rgba(255, 255, 255, 0.85),
+    rgba(15, 118, 110, 0.22) 55%,
+    rgba(15, 118, 110, 0.32)
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
@@ -3212,7 +3310,7 @@ select:focus-visible {
   min-height: 48px;
   padding: 4px;
   background-color: transparent;
-  color: var(--text-secondary);
+  color: #334155;
   border: 0;
   border-radius: 9999px;
   cursor: pointer;
@@ -3225,7 +3323,7 @@ select:focus-visible {
 }
 
 .bottom-nav-btn.active {
-  color: var(--primary);
+  color: #0f766e;
   background-color: transparent;
 }
 
@@ -5532,27 +5630,92 @@ select:focus-visible {
   flex-shrink: 0;
 }
 
-.demo-gear-micro-pill {
+/* v3.8: Relocated DEMO Micro-Badge tucked cleanly beneath KathaBarta (0px layout shift) */
+.demo-brand-badge {
   position: absolute;
+  left: 0;
   top: calc(100% + 2px);
-  left: 50%;
-  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  padding: 1px 6px;
-  border-radius: 9999px;
-  background-color: #0f766e;
-  color: #ffffff;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+  border: 1px solid rgba(15, 118, 110, 0.28);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   font-family: var(--font-latin);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  line-height: 1.25;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  line-height: 1;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 1px 3px rgba(15, 118, 110, 0.28);
-  z-index: 4;
+  z-index: 3;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0, -2px, 0);
+  transition:
+    opacity 180ms ease-out,
+    transform 180ms ease-out,
+    visibility 0ms linear 180ms;
+}
+
+.demo-brand-badge.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) 180ms,
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1) 180ms,
+    visibility 0ms linear 0ms;
+}
+
+.demo-brand-badge.is-settled {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(0, 0, 0);
+  transition: none;
+}
+
+.demo-brand-badge-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background-color: #0f766e;
+  flex-shrink: 0;
+}
+
+.demo-brand-badge.is-visible .demo-brand-badge-dot,
+.demo-brand-badge.is-settled .demo-brand-badge-dot {
+  animation: kbDemoDotPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes kbDemoDotPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-brand-badge {
+    transform: none;
+    transition: opacity 180ms ease-out, visibility 0ms linear 180ms;
+  }
+  .demo-brand-badge.is-visible {
+    transform: none;
+    transition: opacity 180ms ease-out, visibility 0ms linear 0ms;
+  }
+  .demo-brand-badge-dot {
+    animation: none !important;
+  }
 }
 
 .worker-greeting-btn {
@@ -5820,7 +5983,7 @@ select:focus-visible {
 @media (max-width: 420px) {
   .app-header-row {
     gap: 5px;
-    padding: 8px 8px;
+    padding: 8px 8px 16px;
   }
   .header-actions {
     gap: 4px;

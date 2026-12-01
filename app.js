@@ -6067,10 +6067,17 @@ const CONFIG = {
     if (dot) {
       dot.classList.toggle("hidden", !state.demoSessionActive);
     }
-    const microPill = el("demo-gear-micro-pill");
-    if (microPill) {
-      microPill.classList.toggle("hidden", !state.demoSessionActive);
-      microPill.setAttribute("aria-hidden", String(!state.demoSessionActive));
+    const brandBadge = el("demo-brand-badge");
+    if (brandBadge) {
+      if (state.demoSessionActive) {
+        if (!brandBadge.classList.contains("is-visible")) {
+          brandBadge.classList.add("is-settled");
+        }
+        brandBadge.setAttribute("aria-hidden", "false");
+      } else {
+        brandBadge.classList.remove("is-visible", "is-settled");
+        brandBadge.setAttribute("aria-hidden", "true");
+      }
     }
   }
 
@@ -6078,6 +6085,7 @@ const CONFIG = {
     if (CONFIG && CONFIG.HACKATHON_COBRAND === false) return;
     const shell = el("app-header-shell");
     const cobrand = el("brand-cobrand");
+    const brandBadge = el("demo-brand-badge");
     if (!cobrand) return;
 
     if (state.cobrandRetractTimerId) {
@@ -6097,25 +6105,40 @@ const CONFIG = {
     if (animate) {
       cobrand.classList.remove("is-entering");
       if (shell) shell.classList.remove("is-wave-running");
+      if (brandBadge) {
+        brandBadge.classList.remove("is-visible", "is-settled");
+      }
+      // Force reflow so re-entering Demo Mode always replays the full glass wave & Wispr shine
       void cobrand.offsetWidth;
       if (shell && !prefersReducedMotion()) {
         shell.classList.add("is-wave-running");
       }
       cobrand.classList.add("is-entering");
+      if (brandBadge) {
+        brandBadge.classList.add("is-visible");
+        brandBadge.setAttribute("aria-hidden", "false");
+      }
+      // Cleanup after 320ms delay + 1550ms Wispr specular shine = 1870ms (+80ms settle margin)
       state.cobrandEnterTimerId = setTimeout(() => {
         if (shell) shell.classList.remove("is-wave-running");
         cobrand.classList.remove("is-entering");
         state.cobrandEnterTimerId = null;
-      }, 920);
+      }, 1950);
     } else {
       cobrand.classList.remove("is-entering");
       if (shell) shell.classList.remove("is-wave-running");
+      if (brandBadge) {
+        brandBadge.classList.remove("is-visible");
+        brandBadge.classList.add("is-settled");
+        brandBadge.setAttribute("aria-hidden", "false");
+      }
     }
   }
 
   function retractDemoCobrand() {
     const shell = el("app-header-shell");
     const cobrand = el("brand-cobrand");
+    const brandBadge = el("demo-brand-badge");
     if (state.cobrandEnterTimerId) {
       clearTimeout(state.cobrandEnterTimerId);
       state.cobrandEnterTimerId = null;
@@ -6125,6 +6148,10 @@ const CONFIG = {
       state.cobrandRetractTimerId = null;
     }
     if (shell) shell.classList.remove("is-wave-running");
+    if (brandBadge) {
+      brandBadge.classList.remove("is-visible", "is-settled");
+      brandBadge.setAttribute("aria-hidden", "true");
+    }
     if (!cobrand || !cobrand.classList.contains("is-visible")) {
       if (shell) shell.classList.remove("is-demo-cobrand");
       return;
@@ -14405,6 +14432,16 @@ const CONFIG = {
     if (profileSignOutBtn) {
       profileSignOutBtn.addEventListener("click", handleSignOutClick);
     }
+
+    // v3.8 Passive scroll-aware frosted header depth (GPU-only class toggle)
+    const syncHeaderScrollDepth = () => {
+      const headerShell = el("app-header-shell");
+      if (headerShell) {
+        headerShell.classList.toggle("is-scrolled", window.scrollY > 8);
+      }
+    };
+    window.addEventListener("scroll", syncHeaderScrollDepth, { passive: true });
+    syncHeaderScrollDepth();
 
     // Escape closes active dialog/sheet
     document.addEventListener("keydown", (e) => {
