@@ -373,10 +373,14 @@ const CONFIG = {
     mamataReminded: "mamata_reminded",
     verifiedDiscrepancies: "verified_discrepancies",
     liveProfile: "kb_live_profile",
-    installDismissed: "kb_install_dismissed"
+    installDismissed: "kb_install_dismissed",
+    session: "kb_session",
+    workersRegistry: "kb_workers_registry",
+    legacyLive: "kb_live"
   };
 
   const DEFAULT_LIVE_PROFILE = {
+    userKey: "arya_jena",
     name_en: "Arya Jena",
     name_or: "ଆର୍ଯ୍ୟ ଜେନା",
     worker_id: "ASHA-KHD-04",
@@ -384,7 +388,31 @@ const CONFIG = {
     ward_or: "କେରଙ୍ଗ · ୱାର୍ଡ ୪"
   };
 
+  const MOCK_WORKERS = {
+    arya_jena: {
+      userKey: "arya_jena",
+      name_en: "Arya Jena",
+      name_or: "ଆର୍ଯ୍ୟ ଜେନା",
+      worker_id: "ASHA-KHD-04",
+      ward_en: "Keranga · Ward 4",
+      ward_or: "କେରଙ୍ଗ · ୱାର୍ଡ ୪",
+      defaultPass: "asha@khd04",
+      aliases: ["arya jena", "arya jana", "asha-khd-04", "asha_khd_04", "arya"]
+    },
+    sunita_mohanty: {
+      userKey: "sunita_mohanty",
+      name_en: "Sunita Mohanty",
+      name_or: "ସୁନୀତା ମହାନ୍ତି",
+      worker_id: "ASHA-KHD-09",
+      ward_en: "Ward 4, Khordha",
+      ward_or: "ୱାର୍ଡ ୪, ଖୋର୍ଦ୍ଧା",
+      defaultPass: "asha@khd09",
+      aliases: ["sunita mohanty", "sunita", "asha-khd-09", "asha-khd-042"]
+    }
+  };
+
   const DEMO_WORKER_PROFILE = {
+    userKey: "demo_sunita",
     name_en: "Sunita Mohanty",
     name_or: "ସୁନୀତା ମହାନ୍ତି",
     worker_id: "ASHA-KHD-042",
@@ -397,15 +425,56 @@ const CONFIG = {
     en: "No households recorded yet — tap the mic to log your first visit, or switch on Demo to explore sample data."
   };
 
+  function slugifyWorkerKey(raw) {
+    const cleaned = String(raw || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    if (cleaned) return cleaned;
+    // Handle non-Latin (e.g., Odia) worker names deterministically
+    const src = String(raw || "").trim();
+    if (!src) return "arya_jena";
+    let hash = 0;
+    for (let i = 0; i < src.length; i++) {
+      hash = (hash * 31 + src.charCodeAt(i)) >>> 0;
+    }
+    return `worker_${hash.toString(36)}`;
+  }
+
+  function deterministicTwoDigits(slug) {
+    let hash = 7;
+    const str = String(slug || "worker");
+    for (let i = 0; i < str.length; i++) {
+      hash = (hash * 33 + str.charCodeAt(i)) % 89;
+    }
+    return String(10 + hash).padStart(2, "0");
+  }
+
+  function getLiveStorageKey(userKey) {
+    const key = String(userKey || "").trim() || "arya_jena";
+    return `kb_live:${key}`;
+  }
+
   function normalizeWorkerProfile(raw, fallback) {
     const base = fallback || DEFAULT_LIVE_PROFILE;
     const src = raw && typeof raw === "object" ? raw : {};
     const nameEn = String(src.name_en || base.name_en).trim() || base.name_en;
-    const nameOr = String(src.name_or || "").trim() || (nameEn === base.name_en ? base.name_or : nameEn);
-    const workerId = String(src.worker_id || base.worker_id).trim() || base.worker_id;
-    const wardEn = String(src.ward_en || base.ward_en).trim() || base.ward_en;
-    const wardOr = String(src.ward_or || "").trim() || (wardEn === base.ward_en ? base.ward_or : wardEn);
+    const nameOr =
+      String(src.name_or || "").trim() ||
+      (nameEn === base.name_en ? base.name_or : nameEn);
+    const workerId =
+      String(src.worker_id || base.worker_id).trim() || base.worker_id;
+    const wardEn =
+      String(src.ward_en || base.ward_en).trim() || base.ward_en;
+    const wardOr =
+      String(src.ward_or || "").trim() ||
+      (wardEn === base.ward_en ? base.ward_or : wardEn);
+    const userKey =
+      String(src.userKey || base.userKey || "").trim() ||
+      slugifyWorkerKey(nameEn);
     return {
+      userKey,
       name_en: nameEn,
       name_or: nameOr,
       worker_id: workerId,
@@ -414,11 +483,298 @@ const CONFIG = {
     };
   }
 
+  function loadWorkersRegistry() {
+    try {
+      const raw = localStorage.getItem(LS_KEYS.workersRegistry);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_e) {
+      return {};
+    }
+  }
+
+  function saveWorkersRegistry(registry) {
+    try {
+      localStorage.setItem(
+        LS_KEYS.workersRegistry,
+        JSON.stringify(registry || {})
+      );
+    } catch (_e) {}
+  }
+
+  function loadLiveWorkspace(userKey) {
+    const key = getLiveStorageKey(userKey);
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) {
+        return {
+          profile: null,
+          households: [],
+          visits: [],
+          migratedLegacyIdb: false
+        };
+      }
+      const parsed = JSON.parse(raw);
+      return {
+        profile: parsed && parsed.profile ? parsed.profile : null,
+        households: Array.isArray(parsed && parsed.households)
+          ? parsed.households
+          : [],
+        visits: Array.isArray(parsed && parsed.visits) ? parsed.visits : [],
+        migratedLegacyIdb: Boolean(parsed && parsed.migratedLegacyIdb)
+      };
+    } catch (_e) {
+      return {
+        profile: null,
+        households: [],
+        visits: [],
+        migratedLegacyIdb: false
+      };
+    }
+  }
+
+  function saveLiveWorkspace(userKey, workspace) {
+    const key = getLiveStorageKey(userKey);
+    const payload = {
+      profile: workspace && workspace.profile ? workspace.profile : null,
+      households: Array.isArray(workspace && workspace.households)
+        ? workspace.households
+        : [],
+      visits: Array.isArray(workspace && workspace.visits)
+        ? workspace.visits
+        : [],
+      migratedLegacyIdb: Boolean(workspace && workspace.migratedLegacyIdb),
+      updatedAt: Date.now()
+    };
+    try {
+      localStorage.setItem(key, JSON.stringify(payload));
+    } catch (_e) {}
+    return payload;
+  }
+
+  function migrateLegacyLiveStorage() {
+    try {
+      const targetKey = getLiveStorageKey("arya_jena");
+      if (localStorage.getItem(targetKey)) return false;
+
+      const legacyRaw = localStorage.getItem(LS_KEYS.legacyLive);
+      const legacyProfileRaw = localStorage.getItem(LS_KEYS.liveProfile);
+      let migrated = false;
+      const baseWs = {
+        profile: { ...DEFAULT_LIVE_PROFILE },
+        households: [],
+        visits: [],
+        migratedLegacyIdb: false
+      };
+
+      if (legacyRaw) {
+        try {
+          const parsed = JSON.parse(legacyRaw);
+          if (parsed && typeof parsed === "object") {
+            if (Array.isArray(parsed.households)) {
+              baseWs.households = parsed.households;
+            }
+            if (Array.isArray(parsed.visits)) {
+              baseWs.visits = parsed.visits;
+            }
+            if (parsed.profile) {
+              baseWs.profile = normalizeWorkerProfile(
+                { ...parsed.profile, userKey: "arya_jena" },
+                DEFAULT_LIVE_PROFILE
+              );
+            }
+            migrated = true;
+          }
+        } catch (_e) {}
+      }
+
+      if (legacyProfileRaw) {
+        try {
+          const parsedProf = JSON.parse(legacyProfileRaw);
+          baseWs.profile = normalizeWorkerProfile(
+            { ...parsedProf, userKey: "arya_jena" },
+            DEFAULT_LIVE_PROFILE
+          );
+          migrated = true;
+        } catch (_e) {}
+      }
+
+      if (migrated) {
+        saveLiveWorkspace("arya_jena", baseWs);
+      }
+      return migrated;
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  const AuthService = {
+    getMockWorkers() {
+      return MOCK_WORKERS;
+    },
+
+    getSession() {
+      try {
+        const raw = localStorage.getItem(LS_KEYS.session);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || !parsed.userKey) {
+          return null;
+        }
+        return normalizeWorkerProfile(parsed, DEFAULT_LIVE_PROFILE);
+      } catch (_e) {
+        return null;
+      }
+    },
+
+    getCurrentUserKey() {
+      const sess = this.getSession();
+      if (sess && sess.userKey) return sess.userKey;
+      if (
+        typeof state !== "undefined" &&
+        state.liveProfile &&
+        state.liveProfile.userKey
+      ) {
+        return state.liveProfile.userKey;
+      }
+      return DEFAULT_LIVE_PROFILE.userKey;
+    },
+
+    resolveWorkerProfile(rawInput) {
+      const trimmed = String(rawInput || "").trim();
+      const lower = trimmed.toLowerCase();
+      const registry = loadWorkersRegistry();
+
+      // 1. Check built-in frontline presets (name, alias, or worker ID)
+      for (const preset of Object.values(MOCK_WORKERS)) {
+        if (
+          lower === preset.userKey ||
+          lower === preset.name_en.toLowerCase() ||
+          lower === preset.worker_id.toLowerCase() ||
+          (Array.isArray(preset.aliases) && preset.aliases.includes(lower))
+        ) {
+          const savedOverride = registry[preset.userKey];
+          return normalizeWorkerProfile(
+            savedOverride ? { ...preset, ...savedOverride } : preset,
+            preset
+          );
+        }
+      }
+
+      // 2. Check custom worker registry by userKey, name, or worker_id
+      const slug = slugifyWorkerKey(trimmed);
+      if (registry[slug]) {
+        return normalizeWorkerProfile(registry[slug], DEFAULT_LIVE_PROFILE);
+      }
+      for (const entry of Object.values(registry)) {
+        if (
+          entry &&
+          (String(entry.name_en || "").toLowerCase() === lower ||
+            String(entry.worker_id || "").toLowerCase() === lower)
+        ) {
+          return normalizeWorkerProfile(entry, DEFAULT_LIVE_PROFILE);
+        }
+      }
+
+      // 3. Create deterministic custom frontline worker profile
+      const looksLikeWorkerId = /^(?:asha|aww|anm)[-_ ]?[a-z0-9-]+$/i.test(
+        trimmed
+      );
+      const displayName = looksLikeWorkerId
+        ? trimmed.toUpperCase()
+        : trimmed
+            .split(/\s+/)
+            .map((part) =>
+              part ? part.charAt(0).toUpperCase() + part.slice(1) : ""
+            )
+            .join(" ");
+      const workerId = looksLikeWorkerId
+        ? trimmed.toUpperCase().replace(/\s+/g, "-")
+        : `ASHA-KHD-${deterministicTwoDigits(slug)}`;
+
+      const created = normalizeWorkerProfile(
+        {
+          userKey: slug,
+          name_en: displayName,
+          name_or: displayName,
+          worker_id: workerId,
+          ward_en: "Ward 4, Khordha",
+          ward_or: "ୱାର୍ଡ ୪, ଖୋର୍ଦ୍ଧା"
+        },
+        DEFAULT_LIVE_PROFILE
+      );
+      registry[slug] = created;
+      saveWorkersRegistry(registry);
+      return created;
+    },
+
+    login(username, password) {
+      const cleanUser = String(username || "").trim();
+      const cleanPass = String(password || "").trim();
+      if (!cleanUser || !cleanPass) {
+        return {
+          ok: false,
+          errorCode: !cleanUser ? "missing_username" : "missing_password"
+        };
+      }
+
+      // TODO(v4.0): replace mock check with POST /api/auth/login
+      const profile = this.resolveWorkerProfile(cleanUser);
+      const sessionObj = {
+        ...profile,
+        loggedInAt: Date.now()
+      };
+      try {
+        localStorage.setItem(LS_KEYS.session, JSON.stringify(sessionObj));
+      } catch (_e) {}
+
+      // Ensure per-worker Live storage namespace exists cleanly
+      const ws = loadLiveWorkspace(profile.userKey);
+      if (!ws.profile) {
+        ws.profile = profile;
+        saveLiveWorkspace(profile.userKey, ws);
+      }
+      return { ok: true, session: profile };
+    },
+
+    updateSessionProfile(profile) {
+      const current = this.getSession() || DEFAULT_LIVE_PROFILE;
+      const merged = normalizeWorkerProfile(
+        { ...profile, userKey: current.userKey },
+        current
+      );
+      try {
+        localStorage.setItem(
+          LS_KEYS.session,
+          JSON.stringify({ ...merged, loggedInAt: Date.now() })
+        );
+      } catch (_e) {}
+      const registry = loadWorkersRegistry();
+      registry[merged.userKey] = merged;
+      saveWorkersRegistry(registry);
+      const ws = loadLiveWorkspace(merged.userKey);
+      ws.profile = merged;
+      saveLiveWorkspace(merged.userKey, ws);
+      return merged;
+    },
+
+    logout() {
+      try {
+        localStorage.removeItem(LS_KEYS.session);
+      } catch (_e) {}
+    }
+  };
+
   function loadLiveProfile() {
+    const sess = AuthService.getSession();
+    if (sess) {
+      const ws = loadLiveWorkspace(sess.userKey);
+      return normalizeWorkerProfile(ws.profile || sess, sess);
+    }
     try {
       const raw = localStorage.getItem(LS_KEYS.liveProfile);
       if (!raw) {
-        localStorage.setItem(LS_KEYS.liveProfile, JSON.stringify(DEFAULT_LIVE_PROFILE));
         return { ...DEFAULT_LIVE_PROFILE };
       }
       return normalizeWorkerProfile(JSON.parse(raw), DEFAULT_LIVE_PROFILE);
@@ -428,6 +784,14 @@ const CONFIG = {
   }
 
   function saveLiveProfile(profile) {
+    const sess = AuthService.getSession();
+    if (sess) {
+      const updated = AuthService.updateSessionProfile(profile);
+      try {
+        localStorage.setItem(LS_KEYS.liveProfile, JSON.stringify(updated));
+      } catch (_e) {}
+      return updated;
+    }
     const clean = normalizeWorkerProfile(profile, DEFAULT_LIVE_PROFILE);
     try {
       localStorage.setItem(LS_KEYS.liveProfile, JSON.stringify(clean));
@@ -526,7 +890,8 @@ const CONFIG = {
       typeof isDemoOverride === "boolean"
         ? isDemoOverride
         : Boolean(typeof state !== "undefined" && state.demoSessionActive);
-    return `${isDemo ? "kb_demo" : "kb_live"}_${baseName}`;
+    if (isDemo) return `kb_demo_${baseName}`;
+    return `${getLiveStorageKey(AuthService.getCurrentUserKey())}_${baseName}`;
   }
 
   function loadModeJson(baseName, fallbackVal) {
@@ -4486,19 +4851,110 @@ const CONFIG = {
     return copy;
   }
 
+  async function migrateLegacyLiveIdbForArya() {
+    const userKey = AuthService.getCurrentUserKey();
+    if (userKey !== "arya_jena") return;
+    const ws = loadLiveWorkspace("arya_jena");
+    if (ws.migratedLegacyIdb) return;
+    try {
+      const db = await openDB(DB_NAMES.live);
+      const readStore = (storeName) =>
+        new Promise((resolve) => {
+          try {
+            const tx = db.transaction(storeName, "readonly");
+            const req = tx.objectStore(storeName).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => resolve([]);
+          } catch (_e) {
+            resolve([]);
+          }
+        });
+      const [legacyHh, legacyVisits] = await Promise.all([
+        readStore("households"),
+        readStore("visits")
+      ]);
+      if (ws.households.length === 0 && legacyHh.length > 0) {
+        ws.households = legacyHh;
+      }
+      if (ws.visits.length === 0 && legacyVisits.length > 0) {
+        ws.visits = legacyVisits;
+      }
+      ws.migratedLegacyIdb = true;
+      saveLiveWorkspace("arya_jena", ws);
+    } catch (_e) {}
+  }
+
+  function isLivePerWorkerJsonStore(storeName, explicitDbName) {
+    const targetDb = explicitDbName || getActiveDbName();
+    return (
+      targetDb === DB_NAMES.live &&
+      (storeName === "households" || storeName === "visits")
+    );
+  }
+
   async function dbGetAll(storeName, explicitDbName) {
-    const db = await openDB(explicitDbName);
+    const targetDb = explicitDbName || getActiveDbName();
+    if (isLivePerWorkerJsonStore(storeName, targetDb)) {
+      const userKey = AuthService.getCurrentUserKey();
+      if (userKey === "arya_jena") {
+        await migrateLegacyLiveIdbForArya();
+      }
+      const ws = loadLiveWorkspace(userKey);
+      return Array.isArray(ws[storeName]) ? ws[storeName].map((x) => ({ ...x })) : [];
+    }
+
+    const db = await openDB(targetDb);
     const rawList = await new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, "readonly");
       const req = tx.objectStore(storeName).getAll();
       req.onsuccess = () => resolve(req.result || []);
       req.onerror = () => reject(req.error);
     });
-    return rawList.map(rehydrateRecordBlobs);
+    const hydrated = rawList.map(rehydrateRecordBlobs);
+    if (targetDb === DB_NAMES.live && storeName === "pendingQueue") {
+      const activeUserKey = AuthService.getCurrentUserKey();
+      return hydrated.filter(
+        (rec) =>
+          rec &&
+          rec.mode !== "demo" &&
+          (rec.ownerKey || "arya_jena") === activeUserKey
+      );
+    }
+    return hydrated;
   }
 
   async function dbPut(storeName, value, explicitDbName) {
-    const db = await openDB(explicitDbName);
+    const targetDb = explicitDbName || getActiveDbName();
+    if (isLivePerWorkerJsonStore(storeName, targetDb)) {
+      const userKey = AuthService.getCurrentUserKey();
+      const ws = loadLiveWorkspace(userKey);
+      const keyProp = storeName === "households" ? "hhId" : "id";
+      const list = Array.isArray(ws[storeName]) ? ws[storeName] : [];
+      const itemKey = value && value[keyProp];
+      const idx = list.findIndex((item) => item && item[keyProp] === itemKey);
+      if (idx !== -1) {
+        list[idx] = { ...value };
+      } else {
+        list.push({ ...value });
+      }
+      ws[storeName] = list;
+      saveLiveWorkspace(userKey, ws);
+      return;
+    }
+
+    const payloadToWrite =
+      targetDb === DB_NAMES.live &&
+      storeName === "pendingQueue" &&
+      value &&
+      typeof value === "object"
+        ? {
+            ...value,
+            ownerKey: value.ownerKey || AuthService.getCurrentUserKey(),
+            mode: "live"
+          }
+        : value;
+
+    const db = await openDB(targetDb);
     const runPut = (payload) =>
       new Promise((resolve, reject) => {
         try {
@@ -4513,29 +4969,51 @@ const CONFIG = {
       });
 
     try {
-      await runPut(value);
+      await runPut(payloadToWrite);
     } catch (err) {
       // Safari Private Mode throws DataCloneError / UnknownError on Blob storage
       const hasBlob =
-        value &&
-        typeof value === "object" &&
+        payloadToWrite &&
+        typeof payloadToWrite === "object" &&
         typeof Blob !== "undefined" &&
-        (value.audioBlob instanceof Blob || value.photoBlob instanceof Blob);
+        (payloadToWrite.audioBlob instanceof Blob ||
+          payloadToWrite.photoBlob instanceof Blob);
       if (!hasBlob) throw err;
-      const serialized = await prepareRecordForSafariFallback(value);
+      const serialized = await prepareRecordForSafariFallback(payloadToWrite);
       await runPut(serialized);
     }
   }
 
   async function savePendingCapture(record) {
-    await dbPut("pendingQueue", record);
+    const targetDb = getActiveDbName();
+    const tagged =
+      targetDb === DB_NAMES.live && record && typeof record === "object"
+        ? {
+            ...record,
+            ownerKey: record.ownerKey || AuthService.getCurrentUserKey(),
+            mode: "live"
+          }
+        : record;
+    await dbPut("pendingQueue", tagged, targetDb);
     await refreshDataFromDB();
     renderHeaderAndDrawer();
-    return record;
+    return tagged;
   }
 
   async function dbDelete(storeName, key, explicitDbName) {
-    const db = await openDB(explicitDbName);
+    const targetDb = explicitDbName || getActiveDbName();
+    if (isLivePerWorkerJsonStore(storeName, targetDb)) {
+      const userKey = AuthService.getCurrentUserKey();
+      const ws = loadLiveWorkspace(userKey);
+      const keyProp = storeName === "households" ? "hhId" : "id";
+      ws[storeName] = (ws[storeName] || []).filter(
+        (item) => item && item[keyProp] !== key
+      );
+      saveLiveWorkspace(userKey, ws);
+      return;
+    }
+
+    const db = await openDB(targetDb);
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, "readwrite");
       tx.objectStore(storeName).delete(key);
@@ -4545,7 +5023,39 @@ const CONFIG = {
   }
 
   async function dbClear(storeName, explicitDbName) {
-    const db = await openDB(explicitDbName);
+    const targetDb = explicitDbName || getActiveDbName();
+    if (isLivePerWorkerJsonStore(storeName, targetDb)) {
+      const userKey = AuthService.getCurrentUserKey();
+      const ws = loadLiveWorkspace(userKey);
+      ws[storeName] = [];
+      saveLiveWorkspace(userKey, ws);
+      return;
+    }
+
+    if (targetDb === DB_NAMES.live && storeName === "pendingQueue") {
+      // Clear ONLY the active worker's pendingQueue captures in kb_live
+      const activeUserKey = AuthService.getCurrentUserKey();
+      const db = await openDB(DB_NAMES.live);
+      const allRecs = await new Promise((resolve, reject) => {
+        const tx = db.transaction("pendingQueue", "readonly");
+        const req = tx.objectStore("pendingQueue").getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+      const ownIds = allRecs
+        .filter((r) => r && (r.ownerKey || "arya_jena") === activeUserKey)
+        .map((r) => r.id);
+      if (ownIds.length === 0) return;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("pendingQueue", "readwrite");
+        const store = tx.objectStore("pendingQueue");
+        for (const id of ownIds) store.delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    const db = await openDB(targetDb);
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, "readwrite");
       tx.objectStore(storeName).clear();
@@ -5864,6 +6374,10 @@ const CONFIG = {
     );
     setText("profile-sheet-close-label", isEn ? "× Close" : "× ବନ୍ଦ");
     setText("profile-save-label", isEn ? "Save Profile" : "ସେଭ୍ କରନ୍ତୁ");
+    setText(
+      "profile-signout-label",
+      isEn ? "Switch Worker / Sign Out" : "କର୍ମୀ ବଦଳାନ୍ତୁ / ଲଗ୍ଆଉଟ୍"
+    );
 
     const setVal = (id, v) => {
       const n = el(id);
@@ -6141,6 +6655,9 @@ const CONFIG = {
       btnEn.classList.toggle("active", isEn);
       btnEn.setAttribute("aria-checked", String(isEn));
     }
+
+    // Sync v3.7 Auth Screen language & copy
+    renderAuthScreenCopy();
 
     // Header (30/30/40 symmetry — concise capsule labels)
     setText("privacy-btn-label", isEn ? "Privacy" : "ଗୋପନୀୟତା");
@@ -6508,6 +7025,25 @@ const CONFIG = {
       demoSub.setAttribute("lang", langAttr);
     }
     setText("demo-close-label", isEn ? "Close" : "ବନ୍ଦ");
+
+    const secAccount = el("demo-sec-account-label");
+    if (secAccount) {
+      secAccount.textContent = isEn ? "Signed-In Worker" : "କର୍ମୀ ଖାତା";
+      secAccount.setAttribute("lang", langAttr);
+    }
+    const signedProfile = state.liveProfile || AuthService.getSession() || DEFAULT_LIVE_PROFILE;
+    setText(
+      "settings-account-name",
+      isEn ? signedProfile.name_en : signedProfile.name_or
+    );
+    setText(
+      "settings-account-meta",
+      `${signedProfile.worker_id} · ${isEn ? signedProfile.ward_en : signedProfile.ward_or}`
+    );
+    setText(
+      "settings-signout-label",
+      isEn ? "Switch Worker / Sign Out" : "କର୍ମୀ ବଦଳାନ୍ତୁ / ଲଗ୍ଆଉଟ୍"
+    );
 
     const secRole = el("demo-sec-role-label");
     if (secRole) {
@@ -13820,6 +14356,56 @@ const CONFIG = {
       );
     });
 
+    // v3.7 Auth Screen & Account Sign-Out Listeners
+    const authBtnOr = el("auth-lang-btn-or");
+    if (authBtnOr) authBtnOr.addEventListener("click", () => setLanguage("or"));
+    const authBtnEn = el("auth-lang-btn-en");
+    if (authBtnEn) authBtnEn.addEventListener("click", () => setLanguage("en"));
+
+    const loginForm = el("kb-login-form");
+    if (loginForm) loginForm.addEventListener("submit", handleLoginSubmit);
+
+    const togglePwdBtn = el("login-toggle-password");
+    if (togglePwdBtn) {
+      togglePwdBtn.addEventListener("click", toggleLoginPasswordVisibility);
+    }
+
+    const loginUserInput = el("login-username");
+    if (loginUserInput) {
+      loginUserInput.addEventListener("input", () => {
+        const errEl = el("login-error");
+        if (errEl) errEl.classList.add("hidden");
+        syncQuickfillChipHighlight();
+      });
+    }
+    const loginPassInput = el("login-password");
+    if (loginPassInput) {
+      loginPassInput.addEventListener("input", () => {
+        const errEl = el("login-error");
+        if (errEl) errEl.classList.add("hidden");
+      });
+    }
+
+    const qfArya = el("auth-quickfill-arya");
+    if (qfArya) {
+      qfArya.addEventListener("click", () => applyQuickfillWorker("arya_jena"));
+    }
+    const qfSunita = el("auth-quickfill-sunita");
+    if (qfSunita) {
+      qfSunita.addEventListener("click", () =>
+        applyQuickfillWorker("sunita_mohanty")
+      );
+    }
+
+    const settingsSignOutBtn = el("settings-signout-btn");
+    if (settingsSignOutBtn) {
+      settingsSignOutBtn.addEventListener("click", handleSignOutClick);
+    }
+    const profileSignOutBtn = el("profile-signout-btn");
+    if (profileSignOutBtn) {
+      profileSignOutBtn.addEventListener("click", handleSignOutClick);
+    }
+
     // Escape closes active dialog/sheet
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
@@ -13835,22 +14421,344 @@ const CONFIG = {
     });
   }
 
+  // =========================================================================
+  // v3.7 OFFICIAL FRONTLINE LANDING / SIGN-IN CONTROLLER
+  // =========================================================================
+
+  function renderAuthScreenCopy() {
+    const isEn = state.lang === "en";
+    const langAttr = isEn ? "en" : "or";
+
+    const authLangGroup = el("auth-lang-toggle-group");
+    if (authLangGroup) authLangGroup.setAttribute("data-lang", langAttr);
+    const authOr = el("auth-lang-btn-or");
+    const authEn = el("auth-lang-btn-en");
+    if (authOr && authEn) {
+      authOr.classList.toggle("active", !isEn);
+      authOr.setAttribute("aria-checked", String(!isEn));
+      authEn.classList.toggle("active", isEn);
+      authEn.setAttribute("aria-checked", String(isEn));
+    }
+
+    const ctx = el("auth-context-tag");
+    if (ctx) {
+      ctx.textContent = isEn
+        ? "NHM Odisha · Khordha Block"
+        : "ଓଡ଼ିଶା ସ୍ୱାସ୍ଥ୍ୟ ସେବା · ଖୋର୍ଦ୍ଧା ବ୍ଲକ୍";
+      ctx.setAttribute("lang", langAttr);
+    }
+    const sub = el("auth-subtitle");
+    if (sub) {
+      sub.textContent = isEn
+        ? "Offline-first voice companion for ASHA & Anganwadi workers"
+        : "ASHA ଓ ଅଙ୍ଗନୱାଡ଼ି କର୍ମୀଙ୍କ ପାଇଁ ଅଫ୍ଲାଇନ୍ ଭଏସ୍ ସହାୟକ";
+      sub.setAttribute("lang", langAttr);
+    }
+    const badge = el("auth-trial-badge");
+    if (badge) {
+      badge.textContent = isEn
+        ? "Offline-First · Trial Access"
+        : "ଅଫ୍ଲାଇନ୍ ସକ୍ଷମ · ପରୀକ୍ଷାମୂଳକ ପ୍ରବେଶ";
+      badge.setAttribute("lang", langAttr);
+    }
+    const userLbl = el("login-username-label");
+    if (userLbl) {
+      userLbl.textContent = isEn
+        ? "Worker Name or ASHA ID"
+        : "କର୍ମୀ ନାମ କିମ୍ବା ASHA ID";
+      userLbl.setAttribute("lang", langAttr);
+    }
+    const userHelp = el("login-username-help");
+    if (userHelp) {
+      userHelp.textContent = isEn
+        ? "Enter your name or ASHA ID (e.g. Arya Jena or ASHA-KHD-04)"
+        : "ଆପଣଙ୍କ ନାମ କିମ୍ବା ASHA ID ଲେଖନ୍ତୁ (ଉଦା: Arya Jena କିମ୍ବା ASHA-KHD-04)";
+      userHelp.setAttribute("lang", langAttr);
+    }
+    const passLbl = el("login-password-label");
+    if (passLbl) {
+      passLbl.textContent = isEn ? "Password / MPIN" : "ପାସୱାର୍ଡ / MPIN";
+      passLbl.setAttribute("lang", langAttr);
+    }
+    const submitLbl = el("login-submit-label");
+    if (submitLbl) {
+      submitLbl.textContent = isEn ? "Sign In →" : "ଲଗ୍ଇନ୍ କରନ୍ତୁ →";
+      submitLbl.setAttribute("lang", langAttr);
+    }
+    const qfLbl = el("auth-quickfill-label");
+    if (qfLbl) {
+      qfLbl.textContent = isEn ? "Quick-fill worker" : "ଶୀଘ୍ର ଚୟନ କରନ୍ତୁ";
+      qfLbl.setAttribute("lang", langAttr);
+    }
+    const foot = el("auth-footer-note");
+    if (foot) {
+      foot.textContent = isEn
+        ? "Preview sign-in — each worker's visits stay stored separately on this phone. Ready for NHM OTP/MPIN."
+        : "ପରୀକ୍ଷାମୂଳକ ପ୍ରବେଶ — ପ୍ରତ୍ୟେକ କର୍ମୀଙ୍କ ତଥ୍ୟ ଏହି ଫୋନ୍‌ରେ ଅଲଗା ଭାବରେ ସୁରକ୍ଷିତ ରହେ। ଭବିଷ୍ୟତରେ NHM OTP/MPIN ସହିତ ଯୋଡ଼ାଯିବ।";
+      foot.setAttribute("lang", langAttr);
+    }
+    syncQuickfillChipHighlight();
+  }
+
+  function syncQuickfillChipHighlight() {
+    const input = el("login-username");
+    const val = String((input && input.value) || "").trim().toLowerCase();
+    const aryaChip = el("auth-quickfill-arya");
+    const sunitaChip = el("auth-quickfill-sunita");
+    if (aryaChip) {
+      const isArya =
+        val === "arya jena" ||
+        val === "arya jana" ||
+        val === "asha-khd-04" ||
+        val === "arya_jena";
+      aryaChip.classList.toggle("is-selected", isArya);
+    }
+    if (sunitaChip) {
+      const isSunita =
+        val === "sunita mohanty" ||
+        val === "asha-khd-09" ||
+        val === "sunita_mohanty";
+      sunitaChip.classList.toggle("is-selected", isSunita);
+    }
+  }
+
+  function applyQuickfillWorker(workerKey) {
+    const preset = MOCK_WORKERS[workerKey] || MOCK_WORKERS.arya_jena;
+    const u = el("login-username");
+    const p = el("login-password");
+    if (u) u.value = preset.name_en;
+    if (p) p.value = preset.defaultPass;
+    const errEl = el("login-error");
+    if (errEl) errEl.classList.add("hidden");
+    syncQuickfillChipHighlight();
+  }
+
+  function toggleLoginPasswordVisibility() {
+    const input = el("login-password");
+    const btn = el("login-toggle-password");
+    const eyeOpen = el("login-eye-open");
+    const eyeClosed = el("login-eye-closed");
+    if (!input || !btn) return;
+    const reveal = input.type === "password";
+    input.type = reveal ? "text" : "password";
+    btn.setAttribute("aria-pressed", String(reveal));
+    btn.setAttribute(
+      "aria-label",
+      reveal
+        ? state.lang === "en"
+          ? "Hide password"
+          : "ପାସୱାର୍ଡ ଲୁଚାନ୍ତୁ"
+        : state.lang === "en"
+        ? "Show password"
+        : "ପାସୱାର୍ଡ ଦେଖାନ୍ତୁ"
+    );
+    if (eyeOpen) eyeOpen.classList.toggle("hidden", reveal);
+    if (eyeClosed) eyeClosed.classList.toggle("hidden", !reveal);
+  }
+
+  function resetLoginFormToDefault() {
+    const u = el("login-username");
+    const p = el("login-password");
+    const btn = el("login-toggle-password");
+    const eyeOpen = el("login-eye-open");
+    const eyeClosed = el("login-eye-closed");
+    const errEl = el("login-error");
+    if (u) u.value = MOCK_WORKERS.arya_jena.name_en;
+    if (p) {
+      p.value = MOCK_WORKERS.arya_jena.defaultPass;
+      p.type = "password";
+    }
+    if (btn) btn.setAttribute("aria-pressed", "false");
+    if (eyeOpen) eyeOpen.classList.remove("hidden");
+    if (eyeClosed) eyeClosed.classList.add("hidden");
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+    syncQuickfillChipHighlight();
+  }
+
+  function showAuthScreen(resetDefaults) {
+    const authEl = el("auth-screen");
+    const shellEl = el("app-shell");
+    if (resetDefaults) resetLoginFormToDefault();
+    renderAuthScreenCopy();
+    if (shellEl) shellEl.classList.add("hidden");
+    if (authEl) authEl.classList.remove("hidden");
+    document.body.classList.add("is-auth-locked");
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function hideAuthScreen() {
+    const authEl = el("auth-screen");
+    const shellEl = el("app-shell");
+    if (authEl) authEl.classList.add("hidden");
+    if (shellEl) shellEl.classList.remove("hidden");
+    document.body.classList.remove("is-auth-locked");
+  }
+
+  function resetTransientUiState() {
+    cleanupDraftAudio();
+    cleanupInlineOfflineAudio();
+    state.activeDraft = null;
+    state.pendingDisambig = null;
+    state.activeOfflineAnchorId = null;
+    state.selectedHhId = null;
+    state.activeHouseContext = null;
+    state.lastSavedVisit = null;
+    state.lastUndoRecord = null;
+    state.sahiFilter = "all";
+    state.wardRiskFilter = "all";
+    state.offlineAnchorZone = "all";
+    state.offlineAnchorSearch = "";
+    state.supZoneFilter = "all";
+    state.supRiskFilter = "all";
+    state.supSearchQuery = "";
+    state.searchQuery = "";
+    state.mapSelectedZone = null;
+    state.mapDemoModeOverride = null;
+    state.mapResolvedMode = "dorling";
+    state.offlineTriageSession = null;
+    state.lastOfflineSavedId = null;
+    state.disambigSearchQuery = "";
+    state.mapPickerCallback = null;
+    state.navOrigin = "ward_list";
+    state.role = "asha";
+    state.activeTab = "record";
+    saveFlag(LS_KEYS.role, "asha");
+  }
+
+  async function handleLoginSubmit(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    const u = el("login-username");
+    const p = el("login-password");
+    const errEl = el("login-error");
+    const res = AuthService.login(u ? u.value : "", p ? p.value : "");
+    if (!res.ok) {
+      if (errEl) {
+        const isEn = state.lang === "en";
+        errEl.textContent =
+          res.errorCode === "missing_username"
+            ? isEn
+              ? "Please enter your worker name or ASHA ID."
+              : "ଦୟାକରି ଆପଣଙ୍କ ନାମ କିମ୍ବା ASHA ID ଲେଖନ୍ତୁ।"
+            : isEn
+            ? "Please enter your password or MPIN."
+            : "ଦୟାକରି ପାସୱାର୍ଡ କିମ୍ବା MPIN ଲେଖନ୍ତୁ।";
+        errEl.classList.remove("hidden");
+      }
+      return;
+    }
+
+    if (errEl) errEl.classList.add("hidden");
+
+    // Start cleanly in the signed-in worker's isolated Live Mode workspace
+    state.demoSessionActive = false;
+    setDemoSessionStorage(false);
+    retractDemoCobrand();
+    resetTransientUiState();
+    state.liveProfile = res.session;
+    loadModeScopedFlags();
+    await refreshDataFromDB();
+
+    hideAuthScreen();
+    setHeardBoxState("idle");
+    syncDemoPillState(false);
+    applyStaticTranslations();
+    renderRoleViews();
+    updateMapPulseSquircle();
+
+    const welcomeMsg =
+      state.lang === "en"
+        ? `Welcome, ${res.session.name_en} (${res.session.worker_id})`
+        : `ସ୍ୱାଗତମ୍, ${res.session.name_or} (${res.session.worker_id})`;
+    showAppToast(welcomeMsg);
+  }
+
+  async function handleSignOutClick() {
+    if (state.isRecording) {
+      try {
+        await stopLiveRecording();
+      } catch (_e) {
+        state.isRecording = false;
+      }
+    }
+    closePrivacySheet();
+    closeDemoDrawer();
+    closeAnmHandoverSheet();
+    closeMamataSheet();
+    closeMapSheet();
+    closeProfileSheet();
+    const regModal = el("register-modal");
+    if (regModal) regModal.classList.add("hidden");
+    closeKeypad();
+
+    // Reset Demo Mode & clear in-memory data so zero records leak to the next worker
+    state.simOffline = false;
+    state.simMidway = false;
+    saveFlag(LS_KEYS.simOffline, false);
+    saveFlag(LS_KEYS.simMidway, false);
+    state.demoSessionActive = false;
+    setDemoSessionStorage(false);
+    retractDemoCobrand();
+    resetTransientUiState();
+    state.households = [];
+    state.visits = [];
+    state.pendingQueue = [];
+
+    AuthService.logout();
+    showAuthScreen(true);
+  }
+
   async function init() {
-    // Hydrate Demo session flag & Live worker profile first so mode-scoped storage matches immediately
-    state.demoSessionActive = loadDemoSessionFlag();
-    state.liveProfile = loadLiveProfile();
+    migrateLegacyLiveStorage();
+
+    // Support ?logout=1 URL trigger for clean sign-out / testing
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("logout") === "1") {
+        AuthService.logout();
+        setDemoSessionStorage(false);
+        params.delete("logout");
+        const nextUrl =
+          window.location.pathname +
+          (params.toString() ? `?${params.toString()}` : "") +
+          window.location.hash;
+        if (window.history && typeof window.history.replaceState === "function") {
+          window.history.replaceState({}, "", nextUrl);
+        }
+      }
+    } catch (_e) {}
+
     loadFlags();
     const initialGreeting = pickInitialGreeting();
     state.lastTimeBucket = initialGreeting.bucket;
     state.greetingKey = initialGreeting.greetingKey;
 
+    bindEvents();
+    bindVisibilityPersistence();
+    initPWA();
+
+    const activeSession = AuthService.getSession();
+    if (!activeSession) {
+      state.demoSessionActive = false;
+      setDemoSessionStorage(false);
+      state.liveProfile = { ...DEFAULT_LIVE_PROFILE };
+      showAuthScreen(true);
+      applyStaticTranslations();
+      return;
+    }
+
+    // Returning signed-in worker: hydrate immediately without showing Landing screen
+    hideAuthScreen();
+    state.demoSessionActive = loadDemoSessionFlag();
+    state.liveProfile = loadLiveProfile();
+    loadModeScopedFlags();
+
     if (state.demoSessionActive) {
       await seedDatabaseIfEmpty(false);
     }
     await refreshDataFromDB();
-    bindEvents();
-    bindVisibilityPersistence();
-    initPWA();
     setHeardBoxState("idle");
     if (state.demoSessionActive) {
       // Settled state on reload: show co-brand + morphed Gear without replaying entrance wave
@@ -13939,7 +14847,16 @@ const CONFIG = {
       serializeBlobForStorage,
       reconstructBlobFromStorage,
       ensureXLSX,
-      isStandaloneDisplayMode
+      isStandaloneDisplayMode,
+      // v3.7 AuthService & per-worker storage helpers
+      MOCK_WORKERS,
+      AuthService,
+      slugifyWorkerKey,
+      deterministicTwoDigits,
+      getLiveStorageKey,
+      loadLiveWorkspace,
+      saveLiveWorkspace,
+      migrateLegacyLiveStorage
     };
     document.addEventListener("DOMContentLoaded", init);
   }

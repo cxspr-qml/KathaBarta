@@ -4,6 +4,15 @@ const DEFAULT_KEYTERMS = [
   "Kanhei Sahu", "Riya", "Mili", "ପୋଲିଓ ବୁନ୍ଦା", "ମମତା", "ଉପର ସାହି", "ତଳ ସାହି"
 ];
 
+function isConfiguredKey(raw) {
+  const val = String(raw || "").trim();
+  if (!val) return false;
+  if (/^(?:PLACEHOLDER_|REPLACE_|YOUR_|MY_.*_KEY$|DUMMY_|TEST_KEY)/i.test(val)) {
+    return false;
+  }
+  return true;
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -101,7 +110,9 @@ async function handleSTT(request, env, url) {
   // 1. Odia STT -> Sarvam Saaras v4 (od-IN + codemix + keyterms)
   if (lang !== "en") {
     const sarvamKey = String(env.SARVAM_API_KEY || "").trim();
-    if (!sarvamKey) return json({ error: "SARVAM_API_KEY not set", fallback: true }, 503);
+    if (!isConfiguredKey(sarvamKey)) {
+      return json({ error: "SARVAM_API_KEY not configured", fallback: true }, 503);
+    }
 
     const form = new FormData();
     form.append("file", new Blob([audioBuf], { type: mime }), `visit.${extForMime(mime)}`);
@@ -131,7 +142,9 @@ async function handleSTT(request, env, url) {
 
   // 2. English STT -> Gemini 3.8 Flash (with 429/503 failover to Gemini 3.5 Flash-Lite)
   const geminiKey = String(env.GEMINI_API_KEY || "").trim();
-  if (!geminiKey) return json({ error: "GEMINI_API_KEY not set", fallback: true }, 503);
+  if (!isConfiguredKey(geminiKey)) {
+    return json({ error: "GEMINI_API_KEY not configured", fallback: true }, 503);
+  }
 
   const b64 = bytesToBase64(new Uint8Array(audioBuf));
   const sttTargets = [
@@ -206,7 +219,9 @@ async function handleSTT(request, env, url) {
 
 async function handleTTS(request, env) {
   const geminiKey = String(env.GEMINI_API_KEY || "").trim();
-  if (!geminiKey) return json({ error: "GEMINI_API_KEY not set", fallback: true }, 503);
+  if (!isConfiguredKey(geminiKey)) {
+    return json({ error: "GEMINI_API_KEY not configured", fallback: true }, 503);
+  }
 
   const body = await request.json().catch(() => ({}));
   const cleanText = String(body.text || "").trim().slice(0, 600);
@@ -282,8 +297,8 @@ export default {
       const url = new URL(request.url);
 
       if (url.pathname === "/api/health") {
-        const sarvam = Boolean(String(env.SARVAM_API_KEY || "").trim());
-        const gemini = Boolean(String(env.GEMINI_API_KEY || "").trim());
+        const sarvam = isConfiguredKey(env.SARVAM_API_KEY);
+        const gemini = isConfiguredKey(env.GEMINI_API_KEY);
         return json({ ok: sarvam && gemini, sarvam, gemini });
       }
 

@@ -32,7 +32,200 @@
     <script src="./app.js" defer></script>
   </head>
   <body>
-    <div class="app-shell">
+    <!-- v3.7 Official Frontline Landing / Sign-In Screen -->
+    <section
+      id="auth-screen"
+      class="auth-screen hidden"
+      aria-labelledby="auth-brand-title"
+    >
+      <div class="auth-shell">
+        <header class="auth-topbar">
+          <div id="auth-context-tag" class="auth-context-tag" lang="or">
+            ଓଡ଼ିଶା ସ୍ୱାସ୍ଥ୍ୟ ସେବା · ଖୋର୍ଦ୍ଧା ବ୍ଲକ୍
+          </div>
+          <div
+            id="auth-lang-toggle-group"
+            class="lang-pill auth-lang-pill"
+            data-lang="or"
+            role="radiogroup"
+            aria-label="Language toggle"
+          >
+            <span class="lang-pill-thumb" aria-hidden="true"></span>
+            <button
+              type="button"
+              id="auth-lang-btn-or"
+              class="lang-pill-btn active"
+              role="radio"
+              aria-checked="true"
+              lang="or"
+            >
+              ଓଡ଼ିଆ
+            </button>
+            <button
+              type="button"
+              id="auth-lang-btn-en"
+              class="lang-pill-btn"
+              role="radio"
+              aria-checked="false"
+              lang="en"
+            >
+              EN
+            </button>
+          </div>
+        </header>
+
+        <div class="auth-hero">
+          <div class="auth-brand-row">
+            <img
+              src="./kathabarta-glass-mark.svg"
+              alt="KathaBarta"
+              class="auth-brand-mark"
+              width="48"
+              height="48"
+            />
+            <div class="auth-brand-text">
+              <h1 id="auth-brand-title" class="auth-brand-title" lang="or">
+                <span class="brand-teal">କଥା</span
+                ><span class="brand-orange">ବାର୍ତ୍ତା</span>
+              </h1>
+              <span id="auth-brand-en" class="auth-brand-en" lang="en"
+                ><span class="brand-teal">Katha</span
+                ><span class="brand-orange">Barta</span></span
+              >
+            </div>
+          </div>
+          <p id="auth-subtitle" class="auth-subtitle" lang="or">
+            ASHA ଓ ଅଙ୍ଗନୱାଡ଼ି କର୍ମୀଙ୍କ ପାଇଁ ଅଫ୍ଲାଇନ୍ ଭଏସ୍ ସହାୟକ
+          </p>
+          <span id="auth-trial-badge" class="auth-trial-badge" lang="or">
+            ଅଫ୍ଲାଇନ୍ ସକ୍ଷମ · ପରୀକ୍ଷାମୂଳକ ପ୍ରବେଶ
+          </span>
+        </div>
+
+        <div class="auth-card">
+          <form id="kb-login-form" class="auth-form" novalidate>
+            <div class="auth-field">
+              <label
+                for="login-username"
+                id="login-username-label"
+                class="odia-label"
+                lang="or"
+              >
+                କର୍ମୀ ନାମ କିମ୍ବା ASHA ID
+              </label>
+              <input
+                type="text"
+                id="login-username"
+                name="username"
+                class="text-input auth-input"
+                autocomplete="username"
+                value="Arya Jena"
+                required
+              />
+              <span id="login-username-help" class="auth-field-help" lang="or">
+                ଆପଣଙ୍କ ନାମ କିମ୍ବା ASHA ID ଲେଖନ୍ତୁ (ଉଦା: Arya Jena କିମ୍ବା ASHA-KHD-04)
+              </span>
+            </div>
+
+            <div class="auth-field">
+              <label
+                for="login-password"
+                id="login-password-label"
+                class="odia-label"
+                lang="or"
+              >
+                ପାସୱାର୍ଡ / MPIN
+              </label>
+              <div class="auth-password-wrap">
+                <input
+                  type="password"
+                  id="login-password"
+                  name="password"
+                  class="text-input auth-input auth-password-input"
+                  autocomplete="current-password"
+                  value="asha@khd04"
+                  required
+                />
+                <button
+                  type="button"
+                  id="login-toggle-password"
+                  class="auth-eye-btn"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg
+                    id="login-eye-open"
+                    class="icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <svg
+                    id="login-eye-closed"
+                    class="icon hidden"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 3l18 18" />
+                    <path d="M10.6 10.6a2.5 2.5 0 0 0 2.8 2.8" />
+                    <path d="M9.9 5.1A10.7 10.7 0 0 1 12 5c6.2 0 10 7 10 7a18.5 18.5 0 0 1-3.3 4.3" />
+                    <path d="M6.6 6.6A18.3 18.3 0 0 0 2 12s3.8 7 10 7a10.4 10.4 0 0 0 4.4-1" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div
+              id="login-error"
+              class="field-error auth-error hidden"
+              role="alert"
+            ></div>
+
+            <button
+              type="submit"
+              id="login-submit-btn"
+              class="btn-primary btn-full auth-submit-btn"
+            >
+              <span id="login-submit-label" lang="or">ଲଗ୍ଇନ୍ କରନ୍ତୁ →</span>
+            </button>
+          </form>
+
+          <div class="auth-quickfill">
+            <span id="auth-quickfill-label" class="auth-quickfill-label" lang="or">
+              ଶୀଘ୍ର ଚୟନ କରନ୍ତୁ
+            </span>
+            <div class="auth-quickfill-row">
+              <button
+                type="button"
+                id="auth-quickfill-arya"
+                class="auth-quickfill-chip is-selected"
+                data-worker-key="arya_jena"
+              >
+                <span class="auth-chip-name">Arya Jena</span>
+                <span class="auth-chip-id">ASHA-KHD-04</span>
+              </button>
+              <button
+                type="button"
+                id="auth-quickfill-sunita"
+                class="auth-quickfill-chip"
+                data-worker-key="sunita_mohanty"
+              >
+                <span class="auth-chip-name">Sunita Mohanty</span>
+                <span class="auth-chip-id">ASHA-KHD-09</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p id="auth-footer-note" class="auth-footer-note" lang="or">
+          ପରୀକ୍ଷାମୂଳକ ପ୍ରବେଶ — ପ୍ରତ୍ୟେକ କର୍ମୀଙ୍କ ତଥ୍ୟ ଏହି ଫୋନ୍‌ରେ ଅଲଗା ଭାବରେ ସୁରକ୍ଷିତ ରହେ। ଭବିଷ୍ୟତରେ NHM OTP/MPIN ସହିତ ଯୋଡ଼ାଯିବ।
+        </p>
+      </div>
+    </section>
+
+    <div class="app-shell" id="app-shell">
       <!-- Unified Sticky Glass Header Shell + Conditional Slim Amber Offline Dock -->
       <header class="app-header-shell" id="app-header-shell">
         <div class="app-header-row">
@@ -2006,6 +2199,35 @@
           </button>
         </div>
 
+        <!-- 0. Active Worker Account & Sign Out (v3.7) -->
+        <div class="drawer-section">
+          <span id="demo-sec-account-label" class="drawer-section-label" lang="or"
+            >କର୍ମୀ ଖାତା</span
+          >
+          <div class="settings-account-card">
+            <div class="settings-account-info">
+              <strong id="settings-account-name" class="settings-account-name"
+                >Arya Jena</strong
+              >
+              <span id="settings-account-meta" class="settings-account-meta"
+                >ASHA-KHD-04 · Keranga · Ward 4</span
+              >
+            </div>
+            <button
+              type="button"
+              id="settings-signout-btn"
+              class="btn-secondary btn-compact settings-signout-btn"
+            >
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              <span id="settings-signout-label" lang="or">କର୍ମୀ ବଦଳାନ୍ତୁ / ଲଗ୍ଆଉଟ୍</span>
+            </button>
+          </div>
+        </div>
+
         <!-- 1. Role Switcher -->
         <div class="drawer-section">
           <span id="demo-sec-role-label" class="drawer-section-label">ଭୂମିକା</span>
@@ -2639,6 +2861,20 @@
           <div class="inline-btn-row profile-editor-actions">
             <button type="submit" id="profile-save-btn" class="btn-primary btn-full">
               <span id="profile-save-label" lang="or">ସେଭ୍ କରନ୍ତୁ</span>
+            </button>
+          </div>
+          <div class="profile-signout-row">
+            <button
+              type="button"
+              id="profile-signout-btn"
+              class="btn-secondary btn-full profile-signout-btn"
+            >
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              <span id="profile-signout-label" lang="or">କର୍ମୀ ବଦଳାନ୍ତୁ / ଲଗ୍ଆଉଟ୍</span>
             </button>
           </div>
         </form>
