@@ -1,0 +1,10 @@
+{
+  "name": "kathabarta-audit",
+  "private": true,
+  "type": "module",
+  "description": "Cross-browser / cross-device audit harness. Run with ./run.sh",
+  "dependencies": {
+    "axe-core": "4.10.3",
+    "playwright": "1.63.0"
+  }
+}
